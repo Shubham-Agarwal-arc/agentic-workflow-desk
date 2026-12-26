@@ -242,7 +242,7 @@ def score_retrieval(
     if not test_records or not training_records:
         raise ValueError("training and test records must both be non-empty")
 
-    recalls, reciprocal_ranks = [], []
+    recalls, reciprocal_ranks, hit_rates, relevant_counts = [], [], [], []
     type_correct, priority_correct, resolution_correct = [], [], []
     no_analog = 0
     for case in test_records:
@@ -259,6 +259,8 @@ def score_retrieval(
         found_ids = [item.get("issue_id") for item in metadata]
         hits = set(found_ids) & relevant_ids
         recalls.append(len(hits) / len(relevant_ids) if relevant_ids else 0.0)
+        hit_rates.append(bool(hits))
+        relevant_counts.append(len(relevant_ids))
         first_rank = next(
             (rank for rank, issue_id in enumerate(found_ids, start=1) if issue_id in relevant_ids),
             None,
@@ -273,7 +275,9 @@ def score_retrieval(
     return {
         "query_count": len(test_records),
         "recall_at_k": statistics.mean(recalls),
+        "hit_rate_at_k": statistics.mean(hit_rates),
         "mrr_at_k": statistics.mean(reciprocal_ranks),
+        "mean_relevant_training_cases": statistics.mean(relevant_counts),
         "issue_type_accuracy_at_1": statistics.mean(type_correct),
         "priority_accuracy_at_1": statistics.mean(priority_correct),
         "resolution_accuracy_at_1": statistics.mean(resolution_correct),
@@ -358,12 +362,17 @@ def run_evaluation(
             "near_duplicate_threshold": duplicate_threshold,
             "eligible_ticket_count": len(records),
             "near_duplicate_group_count": group_count,
+            "duplicate_ticket_rows_collapsed": len(records) - group_count,
             "training_ticket_count": len(train),
             "heldout_query_count": len(test),
+            "pre_cutoff_groups_without_resolved_training_example": max(
+                0, group_count - len(train) - len(test)
+            ),
         },
         "metrics": metrics,
         "interpretation": {
             "relevance": "same source issue_type and issue_resolution among earlier indexed cases",
+            "recall_limit": "recall_at_k is the share of all matching earlier cases found; hit_rate_at_k indicates whether any matching case was retrieved",
             "issue_type_limit": "issue_type is a ticket/work-item type, not the seven-class issue category described in the user's proposal",
             "answer_quality": "not measured; metadata labels do not establish answer correctness or groundedness",
             "no_answer_limit": "no_historical_analog_rate measures unseen type/resolution pairs, not agent abstention behavior",

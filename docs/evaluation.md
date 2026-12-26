@@ -37,10 +37,10 @@ The split is chronological. Training cases must have been created and resolved b
 
 The evaluation reports:
 
-- **Recall@3 and MRR@3** for historical analogs labeled by the same source `issue_type` and `issue_resolution` as the held-out ticket.
+- **Recall@3, Hit@3, and MRR@3** for historical analogs labeled by the same source `issue_type` and `issue_resolution` as the held-out ticket. Recall@3 is the fraction of all matching training cases retrieved; Hit@3 is the fraction of queries with any matching case in the top three.
 - **Issue type, priority, and resolution accuracy@1** from the nearest retrieved historical case.
 - **Warm retrieval p50/p95 latency**, excluding index/model startup and Ollama response generation.
-- **No historical analog rate** for held-out type/resolution pairs absent from the earlier index.
+- **Mean count of matching training cases** and **no historical analog rate** for held-out type/resolution pairs absent from the earlier index.
 
 These are source-label proxies. In this dataset `issue_type` is a ticket/work-item type, not the seven-class category described in the initial proposal. The sample utterances cover only a curated subset of source issues, so the test is independent of this repository’s eight synthetic KB articles but not representative of every helpdesk. The score does not establish whether an LLM answer is factually correct, grounded, or safe, and the no-analog rate does not test model abstention.
 

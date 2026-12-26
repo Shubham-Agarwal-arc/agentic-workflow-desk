@@ -66,7 +66,9 @@ def test_scoring_uses_real_case_metadata_contract():
 
     assert result["query_count"] == 1
     assert result["recall_at_k"] == pytest.approx(1.0)
+    assert result["hit_rate_at_k"] == pytest.approx(1.0)
     assert result["mrr_at_k"] == pytest.approx(1.0)
+    assert result["mean_relevant_training_cases"] == pytest.approx(2.0)
     assert result["issue_type_accuracy_at_1"] == 1.0
     assert result["priority_accuracy_at_1"] == 1.0
     assert result["resolution_accuracy_at_1"] == 1.0
@@ -81,6 +83,7 @@ def test_scoring_marks_unseen_outcome_pair_without_claiming_abstention():
 
     result = score_retrieval(test, training, retrieve, k=3)
     assert result["recall_at_k"] == 0.0
+    assert result["hit_rate_at_k"] == 0.0
     assert result["mrr_at_k"] == 0.0
     assert result["queries_without_same_type_and_resolution_in_training"] == 1
 
