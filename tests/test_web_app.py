@@ -1,85 +1,69 @@
-"""OIDC boundary tests using generated RSA keys and mocked JWKS."""
-import asyncio,time
-import jwt,pytest
-from cryptography.hazmat.primitives.asymmetric import rsa
+"""Supabase Auth boundary tests with a mocked Auth user endpoint."""
+import asyncio
+import json
+from types import SimpleNamespace
+import pytest
 from starlette.requests import Request
 from src import web_app
 
+def _request(token="valid-access-token"):
+    return Request({"type":"http","method":"POST","path":"/api/chat",
+        "headers":[(b"authorization",f"Bearer {token}".encode())]})
+
 @pytest.fixture
-def auth_setup(monkeypatch):
-    private=rsa.generate_private_key(public_exponent=65537,key_size=2048)
-    public=private.public_key()
-    for k,v in {"OIDC_ISSUER":"https://issuer.example/","OIDC_AUDIENCE":"agentic-workflow-desk",
-        "OIDC_JWKS_URL":"https://issuer.example/jwks","ALLOWED_GROUPS":"helpdesk-users,admins",
-        "ALLOWED_HOSTS":"testserver,localhost","ENVIRONMENT":"test"}.items(): monkeypatch.setenv(k,v)
-    class Key: key=public
-    class Keys:
-        def get_signing_key_from_jwt(self,token): return Key()
-    monkeypatch.setattr(web_app,"_jwks",lambda:Keys())
-    return private
+def supabase_auth(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL","https://example-project.supabase.co")
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY","sb_publishable_test_key")
+    monkeypatch.setenv("ALLOWED_HOSTS","testserver,localhost")
+    monkeypatch.setenv("ENVIRONMENT","test")
+    calls=[]
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self,*args): return None
+        def read(self,size): return json.dumps({"id":"7c6f5c3e-2f19-4db4-a12e-1ef0bff0b001","aud":"authenticated"}).encode()
+    def fake_urlopen(request,timeout):
+        calls.append((request.full_url,request.headers,timeout))
+        return Response()
+    monkeypatch.setattr(web_app,"urlopen",fake_urlopen)
+    return calls
 
-def token(private,**changes):
-    now=int(time.time()); claims={"iss":"https://issuer.example/","aud":"agentic-workflow-desk",
-        "sub":"subject-123","iat":now,"exp":now+300,"groups":["helpdesk-users"]}; claims.update(changes)
-    return jwt.encode(claims,private,algorithm="RS256")
+def test_valid_supabase_access_token_resolves_verified_user(supabase_auth):
+    subject=web_app._verified_identity(_request())
+    assert subject=="7c6f5c3e-2f19-4db4-a12e-1ef0bff0b001"
+    assert supabase_auth[0][0].endswith("/auth/v1/user")
+    assert supabase_auth[0][2]==5
 
-def request_for(encoded):
-    return Request({"type":"http","method":"POST","path":"/api/chat","headers":[(b"authorization",("Bearer "+encoded).encode())]})
+def test_missing_bearer_token_is_rejected(supabase_auth):
+    with pytest.raises(PermissionError): web_app._verified_identity(_request(""))
 
-def test_valid_token(auth_setup):
-    assert web_app._verified_identity(request_for(token(auth_setup)))==("subject-123",frozenset({"helpdesk-users"}))
+def test_invalid_user_id_is_rejected(monkeypatch,supabase_auth):
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self,*args): return None
+        def read(self,size): return b'{"id":"not-a-uuid"}'
+    monkeypatch.setattr(web_app,"urlopen",lambda request,timeout:Response())
+    with pytest.raises(PermissionError): web_app._verified_identity(_request())
 
-@pytest.mark.parametrize("changes",[{"iss":"https://wrong.example/"},{"aud":"wrong"},{"exp":int(time.time())-60},{"groups":["unapproved"]},{"groups":None}])
-def test_invalid_claims(auth_setup,changes):
-    with pytest.raises((jwt.PyJWTError,PermissionError)): web_app._verified_identity(request_for(token(auth_setup,**changes)))
+def test_supabase_configuration_requires_https(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL","http://example-project.supabase.co")
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY","sb_publishable_test")
+    monkeypatch.setenv("ENVIRONMENT","production")
+    with pytest.raises(RuntimeError,match="HTTPS"): web_app._validate_auth_configuration()
 
-def test_missing_group_claim(auth_setup):
-    now=int(time.time()); encoded=jwt.encode({"iss":"https://issuer.example/","aud":"agentic-workflow-desk",
-        "sub":"subject-123","iat":now,"exp":now+300},auth_setup,algorithm="RS256")
-    with pytest.raises(PermissionError): web_app._verified_identity(request_for(encoded))
+def test_supabase_configuration_accepts_modern_publishable_key(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL","https://example-project.supabase.co")
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY","sb_publishable_test")
+    monkeypatch.setenv("ENVIRONMENT","production")
+    web_app._validate_auth_configuration()
 
-def test_configuration_rejects_http_in_production(monkeypatch):
-    for k,v in {"ENVIRONMENT":"production","OIDC_ISSUER":"http://issuer/","OIDC_JWKS_URL":"http://issuer/jwks",
-        "OIDC_AUDIENCE":"desk","ALLOWED_GROUPS":"users","ALLOWED_HOSTS":"localhost"}.items(): monkeypatch.setenv(k,v)
-    with pytest.raises(RuntimeError,match="HTTPS"): web_app._validate_oidc_configuration()
-
-def test_host_and_group_config(monkeypatch):
-    monkeypatch.setenv("ALLOWED_HOSTS",",")
+def test_host_config_rejects_wildcard(monkeypatch):
+    monkeypatch.setenv("ALLOWED_HOSTS","*")
     with pytest.raises(RuntimeError): web_app._allowed_hosts()
-    monkeypatch.setenv("ALLOWED_GROUPS",",,,")
-    with pytest.raises(RuntimeError): web_app._allowed_groups()
 
 def test_body_limit_before_full_buffering():
     class FakeRequest:
         headers={}
-        async def stream(self): yield b"x"*5000; yield b"y"*5000
+        async def stream(self):
+            yield b"x"*5000
+            yield b"y"*5000
     with pytest.raises(OverflowError): asyncio.run(web_app._read_limited_body(FakeRequest()))
-
-
-
-def test_firebase_id_token_claim_contract(auth_setup, monkeypatch):
-    project_id = "agentic-workflow-desk-firebase"
-    issuer = f"https://securetoken.google.com/{project_id}"
-    monkeypatch.setenv("OIDC_ISSUER", issuer)
-    monkeypatch.setenv("OIDC_AUDIENCE", project_id)
-    monkeypatch.setenv(
-        "OIDC_JWKS_URL",
-        "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com",
-    )
-    now = int(time.time())
-    encoded = jwt.encode(
-        {
-            "iss": issuer,
-            "aud": project_id,
-            "sub": "firebase-uid-123",
-            "iat": now,
-            "exp": now + 300,
-            "groups": ["helpdesk-users"],
-        },
-        auth_setup,
-        algorithm="RS256",
-    )
-    assert web_app._verified_identity(request_for(encoded)) == (
-        "firebase-uid-123",
-        frozenset({"helpdesk-users"}),
-    )
