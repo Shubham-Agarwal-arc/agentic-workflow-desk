@@ -43,5 +43,8 @@ The repository Dockerfile installs optional Supabase and inference dependencies.
 - Browser access to ticket tables remains revoked. Do not add broad anon or authenticated grants/policies without redesigning the access model.
 - Configure exact allowed hosts and rate limiting before public launch.
 
+## Frontend
+A Next.js client application lives in frontend/. It uses Supabase Auth email magic links, the publishable key in browser code, and sends the user's access token to the Python API. Configure these Vercel variables: NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, and NEXT_PUBLIC_API_URL. Set FRONTEND_ORIGINS on Render to the exact Vercel origin. The API CORS allowlist intentionally rejects wildcard origins.
+
 ## Deployment status
 The application adapter and configuration are committed, but a live Render deploy is not marked complete until the private database URL and inference credentials have been entered into Render's secret store and a real authenticated smoke test passes. The repository does not yet contain a frontend, so Vercel setup is a separate next phase.
