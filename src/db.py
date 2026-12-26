@@ -108,6 +108,23 @@ def get_ticket(ticket_id: int) -> dict | None:
         return dict(row) if row else None
 
 
+def get_ticket_for_user(ticket_id: int, user: str) -> dict | None:
+    """Return a ticket only when it belongs to the configured caller."""
+    if isinstance(ticket_id, bool) or not isinstance(ticket_id, int) or ticket_id < 1:
+        raise ValueError("ticket_id must be a positive integer")
+    user = _validated_text(user, "user", MAX_USER_LENGTH)
+    with conn() as connection:
+        row = connection.execute(
+            "SELECT * FROM tickets WHERE id = ? AND user = ?", (ticket_id, user)
+        ).fetchone()
+        connection.execute(
+            "INSERT INTO ticket_audit_events(action, subject, ticket_id) "
+            "VALUES (?, ?, ?)",
+            ("read_requested", user, ticket_id),
+        )
+        return dict(row) if row else None
+
+
 def list_tickets(user: str) -> list[dict]:
     """Return tickets belonging to an exact username, newest ID first."""
     user = _validated_text(user, "user", MAX_USER_LENGTH)

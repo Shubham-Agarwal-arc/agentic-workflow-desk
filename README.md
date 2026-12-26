@@ -23,7 +23,7 @@ flowchart TD
 ## Implemented
 
 - Policy and troubleshooting answers use retrieved Markdown knowledge-base passages.
-- Ticket creation, lookup, and per-user listing use MCP tools backed by SQLite.
+- Ticket creation, lookup, and per-user listing use MCP tools backed by SQLite; ticket tools fail closed unless a trusted process launcher sets `HELPDESK_USER`.
 - The graph records the user's original request and blocks ticket tool calls unless that request explicitly asks for the action.
 - Ticket inputs are bounded and validated; ticket operations append local SQLite audit events.
 - Model-free end-to-end tests cover source context, ticket creation and retrieval, and blocking a tool call prompted only by retrieved text.
@@ -32,12 +32,13 @@ flowchart TD
 
 ## Prototype limits
 
-- The action gate checks explicit intent in text. It does not authenticate users or authorize access to other users' tickets.
+- The action gate is defense in depth, not authentication. Ticket tools fail closed without `HELPDESK_USER`; the value must come from a trusted single-user launcher. Do not expose the stdio MCP server to multiple users without a real identity provider.
 - Retrieved content and model output still require review; the gate does not prove full prompt-injection resistance.
-- SQLite audit events use the username or ticket ID supplied to the tool, not a verified identity.
+- SQLite is suitable only for a local single-user process here. Audit rows are not tamper-evident and have no retention or monitoring controls.
 - The benchmark is a small synthetic set derived from the same eight KB articles. It does not establish answer correctness or production retrieval quality.
 - The real-data evaluation uses a curated subset of masked historical tickets and weak relevance labels from issue type and recorded resolution. It does not establish generated-answer correctness, groundedness, or broad production quality.
 - The optional Ollama evaluation remains model-dependent and needs a reviewed baseline.
+- This repository is not production-ready yet: it has no multi-user authentication provider, no tamper-evident audit sink, no backup/retention policy, and no deployed service monitoring.
 - This project has no production identity, approvals, retention controls, monitoring, or service-level guarantees.
 
 ## Requirements
@@ -73,7 +74,7 @@ ollama pull llama3.1:8b
 ollama serve
 ```
 
-Copy `.env.example` to `.env` and adjust values if needed.
+Copy `.env.example` to `.env`. Set `HELPDESK_USER` only from a trusted single-user launcher; this setting is not an authentication mechanism for a shared service.
 
 ### 3. Build the knowledge index and run the CLI
 
@@ -150,7 +151,7 @@ docs/                    Evaluation methods and limitations
 
 ## Safety and scope
 
-This is a learning/demo project, not a production helpdesk. Do not put real employee data, credentials, secrets, or confidential company policies into the repository. The tool-action gate is not a replacement for authentication or authorization. Add verified identity, per-user access controls, approval gates, audit retention, and operational monitoring before real deployment.
+This is a hardened local prototype, not a production helpdesk. See [production-readiness gaps](docs/production-readiness.md). Do not put real employee data, credentials, secrets, or confidential company policies into the repository. The tool-action gate is not a replacement for authentication or authorization. Add verified identity, per-user access controls, approval gates, audit retention, and operational monitoring before real deployment.
 
 ## License
 

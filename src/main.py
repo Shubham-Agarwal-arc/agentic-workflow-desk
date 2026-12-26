@@ -6,9 +6,18 @@ import uuid
 
 from src.graph import build_graph
 
+MAX_USER_INPUT_LENGTH = 4000
+
 
 async def run_cli() -> None:
-    graph = await build_graph()
+    try:
+        graph = await build_graph()
+    except Exception:
+        print(
+            "Startup failed. Check Ollama, the local knowledge index, and "
+            "trusted HELPDESK_USER configuration."
+        )
+        return
     thread_id = str(uuid.uuid4())
     config = {"configurable": {"thread_id": thread_id}}
     print("Agentic Workflow Desk. Type 'exit' to quit.")
@@ -22,6 +31,9 @@ async def run_cli() -> None:
             print("Goodbye.")
             return
         if not question:
+            continue
+        if len(question) > MAX_USER_INPUT_LENGTH:
+            print(f"agent> Please keep requests under {MAX_USER_INPUT_LENGTH} characters.")
             continue
         try:
             result = await graph.ainvoke(

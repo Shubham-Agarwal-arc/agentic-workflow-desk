@@ -1,35 +1,49 @@
-"""MCP server exposing ticket operations backed by SQLite."""
+"""MCP server exposing user-scoped ticket operations backed by SQLite."""
+import os
+
 from mcp.server.fastmcp import FastMCP
 from src import db
 
 mcp = FastMCP("agentic-workflow-desk")
 
 
-@mcp.tool()
-def create_ticket(user: str, issue: str, priority: str = "medium") -> dict:
-    """Create a helpdesk ticket. Priority must be low, medium, or high."""
+def _authenticated_user() -> str:
+    """Read the identity supplied by the trusted single-user process launcher."""
     try:
-        return db.create_ticket(user, issue, priority)
+        return db._validated_text(
+            os.getenv("HELPDESK_USER", ""), "HELPDESK_USER", db.MAX_USER_LENGTH
+        )
+    except ValueError as error:
+        raise ValueError(
+            "Ticket tools are disabled: configure HELPDESK_USER from a trusted "
+            "identity source."
+        ) from error
+
+
+@mcp.tool()
+def create_ticket(issue: str, priority: str = "medium") -> dict:
+    """Create a ticket for the authenticated user."""
+    try:
+        return db.create_ticket(_authenticated_user(), issue, priority)
     except ValueError as error:
         return {"error": str(error)}
 
 
 @mcp.tool()
 def get_ticket_status(ticket_id: int) -> dict:
-    """Get the details and current status of a ticket by its numeric ID."""
+    """Get an owned ticket by ID; inaccessible and missing IDs look identical."""
     try:
-        return db.get_ticket(ticket_id) or {
-            "error": f"Ticket {ticket_id} was not found."
-        }
+        ticket = db.get_ticket_for_user(ticket_id, _authenticated_user())
+        return ticket or {"error": "Ticket not found or not accessible."}
     except ValueError as error:
         return {"error": str(error)}
 
 
 @mcp.tool()
-def list_user_tickets(user: str) -> list[dict] | dict:
-    """List all helpdesk tickets raised by the specified username."""
+def list_user_tickets() -> dict:
+    """List tickets belonging to the authenticated user."""
     try:
-        return db.list_tickets(user)
+        return {"tickets": db.list_tickets(_authenticated_user())}
     except ValueError as error:
         return {"error": str(error)}
 
