@@ -13,6 +13,7 @@ from dotenv import load_dotenv
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request as StarletteRequest
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -39,6 +40,17 @@ def _allowed_hosts() -> list[str]:
     if not hosts or "*" in hosts:
         raise RuntimeError("ALLOWED_HOSTS must contain explicit hostnames")
     return hosts
+
+
+def _allowed_origins() -> list[str]:
+    origins = [x.strip() for x in os.getenv(
+        "FRONTEND_ORIGINS", "http://localhost:3000"
+    ).split(",") if x.strip()]
+    if not origins or "*" in origins:
+        raise RuntimeError("FRONTEND_ORIGINS must contain explicit origins")
+    if any(not origin.startswith(("https://", "http://localhost")) for origin in origins):
+        raise RuntimeError("FRONTEND_ORIGINS must use HTTPS outside local development")
+    return origins
 
 
 def _validate_auth_configuration() -> None:
@@ -169,6 +181,7 @@ async def chat(request: StarletteRequest) -> JSONResponse:
 async def startup() -> None:
     _validate_auth_configuration()
     _allowed_hosts()
+    _allowed_origins()
 
 
 @asynccontextmanager
@@ -186,5 +199,8 @@ app = Starlette(
         Route("/api/chat", chat, methods=["POST"]),
     ],
     lifespan=lifespan,
-    middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts())],
+    middleware=[
+        Middleware(CORSMiddleware, allow_origins=_allowed_origins(), allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["Authorization", "Content-Type"], max_age=600),
+        Middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts()),
+    ],
 )
