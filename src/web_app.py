@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import uuid
 from contextlib import asynccontextmanager
 from urllib.error import HTTPError, URLError
@@ -135,7 +136,10 @@ def _readiness_failure_detail(error: Exception) -> str:
     for needles, category in categories:
         if any(needle in message for needle in needles):
             return f"{type(error).__name__}: {category}"
-    return type(error).__name__
+    detail = " ".join(str(error).split())
+    detail = re.sub(r"(?i)(postgres(?:ql)?://)[^\\s@]+@", r"\\1[redacted]@", detail)
+    detail = re.sub(r"(?i)(password|passwd|pwd)\\s*[=:]\\s*[^,;\\s]+", r"\\1=[redacted]", detail)
+    return f"{type(error).__name__}: {detail[:180]}"
 
 
 async def readiness(_: StarletteRequest) -> JSONResponse:
