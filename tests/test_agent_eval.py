@@ -1,6 +1,7 @@
 """Optional local-LLM evaluation; run with pytest -m llm."""
 import asyncio
 import json
+import os
 from pathlib import Path
 import uuid
 
@@ -53,7 +54,10 @@ def test_golden_agent_case(graph, case):
 def test_regression_against_recorded_baseline(graph):
     score = sum(passes(case, *run_case(graph, case["q"])) for case in GOLDEN) / len(GOLDEN)
     if not BASELINE.exists():
-        BASELINE.write_text(json.dumps({"pass_rate": score}, indent=2), encoding="utf-8")
-        pytest.skip(f"Created initial baseline: {score:.2f}")
+        candidate = f"{score:.3f}"
+        pytest.skip(
+            "No reviewed agent baseline is checked in. "
+            f"Observed candidate pass rate: {candidate}; review it before recording."
+        )
     baseline = json.loads(BASELINE.read_text(encoding="utf-8"))["pass_rate"]
     assert score >= baseline - 0.05, f"Regression: {score:.2f} < baseline {baseline:.2f}"

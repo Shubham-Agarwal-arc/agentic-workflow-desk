@@ -13,6 +13,8 @@ load_dotenv()
 
 DB_PATH = Path(os.getenv("TICKET_DB_PATH", "data/helpdesk.db"))
 VALID_PRIORITIES = {"low", "medium", "high"}
+MAX_USER_LENGTH = 100
+MAX_ISSUE_LENGTH = 2000
 
 
 @contextmanager
@@ -35,6 +37,17 @@ def conn() -> Iterator[sqlite3.Connection]:
         )
         """
     )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ticket_audit_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            action TEXT NOT NULL,
+            subject TEXT NOT NULL,
+            ticket_id INTEGER,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
     try:
         yield connection
         connection.commit()
@@ -45,39 +58,74 @@ def conn() -> Iterator[sqlite3.Connection]:
         connection.close()
 
 
+def _validated_text(value: str, field: str, maximum: int) -> str:
+    if not isinstance(value, str):
+        raise ValueError(f"{field} must be text")
+    normalized = value.strip()
+    if not normalized:
+        raise ValueError(f"{field} must not be empty")
+    if len(normalized) > maximum:
+        raise ValueError(f"{field} must be at most {maximum} characters")
+    return normalized
+
+
 def create_ticket(user: str, issue: str, priority: str = "medium") -> dict:
     """Create a ticket and return its persisted representation."""
-    user, issue = user.strip(), issue.strip()
-    if not user:
-        raise ValueError("user must not be empty")
-    if not issue:
-        raise ValueError("issue must not be empty")
-    if priority not in VALID_PRIORITIES:
+    user = _validated_text(user, "user", MAX_USER_LENGTH)
+    issue = _validated_text(issue, "issue", MAX_ISSUE_LENGTH)
+    if not isinstance(priority, str) or priority not in VALID_PRIORITIES:
         raise ValueError("priority must be low, medium, or high")
     with conn() as connection:
         cursor = connection.execute(
             "INSERT INTO tickets(user, issue, priority) VALUES (?, ?, ?)",
             (user, issue, priority),
         )
+        ticket_id = cursor.lastrowid
         row = connection.execute(
-            "SELECT * FROM tickets WHERE id = ?", (cursor.lastrowid,)
+            "SELECT * FROM tickets WHERE id = ?", (ticket_id,)
         ).fetchone()
+        connection.execute(
+            "INSERT INTO ticket_audit_events(action, subject, ticket_id) "
+            "VALUES (?, ?, ?)",
+            ("created", user, ticket_id),
+        )
         return dict(row)
 
 
 def get_ticket(ticket_id: int) -> dict | None:
-    """Return a ticket by numeric ID, or None when it does not exist."""
+    """Return a ticket by positive numeric ID, or None when it does not exist."""
+    if isinstance(ticket_id, bool) or not isinstance(ticket_id, int) or ticket_id < 1:
+        raise ValueError("ticket_id must be a positive integer")
     with conn() as connection:
         row = connection.execute(
             "SELECT * FROM tickets WHERE id = ?", (ticket_id,)
         ).fetchone()
+        connection.execute(
+            "INSERT INTO ticket_audit_events(action, subject, ticket_id) "
+            "VALUES (?, ?, ?)",
+            ("read_requested", str(ticket_id), ticket_id),
+        )
         return dict(row) if row else None
 
 
 def list_tickets(user: str) -> list[dict]:
     """Return tickets belonging to an exact username, newest ID first."""
+    user = _validated_text(user, "user", MAX_USER_LENGTH)
     with conn() as connection:
         rows = connection.execute(
             "SELECT * FROM tickets WHERE user = ? ORDER BY id DESC", (user,)
+        ).fetchall()
+        connection.execute(
+            "INSERT INTO ticket_audit_events(action, subject) VALUES (?, ?)",
+            ("listed", user),
+        )
+        return [dict(row) for row in rows]
+
+
+def list_audit_events() -> list[dict]:
+    """Return ticket audit events in insertion order."""
+    with conn() as connection:
+        rows = connection.execute(
+            "SELECT * FROM ticket_audit_events ORDER BY id"
         ).fetchall()
         return [dict(row) for row in rows]

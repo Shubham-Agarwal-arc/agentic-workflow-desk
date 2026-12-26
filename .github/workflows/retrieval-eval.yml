@@ -8,6 +8,7 @@ on:
       - "scripts/**"
       - "src/**"
       - "kb/**"
+      - "requirements-eval.in"
       - "requirements-eval.txt"
       - ".github/workflows/retrieval-eval.yml"
   workflow_dispatch:
@@ -25,11 +26,10 @@ jobs:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: requirements-eval.txt
-      - name: Install CPU-only PyTorch and retrieval dependencies
+      - name: Install locked retrieval dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
-          python -m pip install -r requirements-eval.txt
+          python -m pip install --require-hashes -r requirements-eval.txt
       - name: Build the Chroma knowledge index
         run: python -m src.ingest
         env:

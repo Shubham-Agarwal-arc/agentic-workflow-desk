@@ -29,8 +29,11 @@ async def run_cli() -> None:
             )
             answer = result["messages"][-1].content
             print(f"agent> {answer}")
-        except Exception as error:
-            print(f"agent> Request failed: {error}")
+        except Exception:
+            print(
+                "agent> I couldn't complete that request. Check that Ollama and "
+                "the local knowledge index are available, then try again."
+            )
 
 
 if __name__ == "__main__":

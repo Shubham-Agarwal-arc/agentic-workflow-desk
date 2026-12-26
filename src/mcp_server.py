@@ -17,13 +17,21 @@ def create_ticket(user: str, issue: str, priority: str = "medium") -> dict:
 @mcp.tool()
 def get_ticket_status(ticket_id: int) -> dict:
     """Get the details and current status of a ticket by its numeric ID."""
-    return db.get_ticket(ticket_id) or {"error": f"Ticket {ticket_id} was not found."}
+    try:
+        return db.get_ticket(ticket_id) or {
+            "error": f"Ticket {ticket_id} was not found."
+        }
+    except ValueError as error:
+        return {"error": str(error)}
 
 
 @mcp.tool()
-def list_user_tickets(user: str) -> list[dict]:
+def list_user_tickets(user: str) -> list[dict] | dict:
     """List all helpdesk tickets raised by the specified username."""
-    return db.list_tickets(user)
+    try:
+        return db.list_tickets(user)
+    except ValueError as error:
+        return {"error": str(error)}
 
 
 if __name__ == "__main__":
