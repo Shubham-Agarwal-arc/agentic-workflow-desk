@@ -28,6 +28,12 @@ flowchart TD
 - A 20-query, source-labeled retrieval benchmark reporting Recall@k and MRR@k.
 - GitHub Actions workflows for the fast suite and embedding-backed retrieval benchmark.
 
+## Measured retrieval benchmark
+
+On 26 December 2026, the ChromaDB retriever achieved **Recall@3 of 1.000 (20/20 queries)** and **MRR@3 of 1.000** on the repository's 20-query, source-labeled smoke benchmark. Every expected source appeared in the top three, and the first relevant source ranked first in all 20 cases. See the [GitHub Actions run](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/51919343422).
+
+This is a small, synthetic benchmark curated from the project's own eight KB articles, not an independent production evaluation. See [docs/evaluation.md](docs/evaluation.md) for methodology and limitations.
+
 ## Requirements
 
 - Python 3.11 or newer
@@ -106,7 +112,7 @@ Run the source-labeled retrieval benchmark after building the index:
 python -m scripts.evaluate_retrieval --k 3
 ```
 
-This reports Recall@3, MRR@3, and per-query source ranks over the 20-query benchmark in `benchmarks/retrieval_golden.json`. The benchmark is a small smoke test curated from the project's synthetic KB, not an independent production evaluation. See [docs/evaluation.md](docs/evaluation.md) for metric definitions and limitations.
+This reports Recall@3, MRR@3, and per-query source ranks over the 20-query benchmark in `benchmarks/retrieval_golden.json`.
 
 Optional LLM evaluation tests (requires Ollama, the configured model, and an indexed KB):
 
