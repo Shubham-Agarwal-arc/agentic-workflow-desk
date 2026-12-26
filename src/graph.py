@@ -121,7 +121,7 @@ def create_helpdesk_graph(
 
     async def agent_node(state: HelpdeskState):
         system = SystemMessage(
-            content=SYSTEM_PROMPT.format(context=state.get("context", ""))
+            content=SYSTEM_PROMPT.format(context=state.get("context", "")).rstrip()
         )
         try:
             timeout = float(os.getenv("OLLAMA_TIMEOUT_SECONDS", "60"))
