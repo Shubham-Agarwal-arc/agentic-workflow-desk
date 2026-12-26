@@ -67,5 +67,5 @@ The fast suite does not require live Supabase credentials, Ollama, or an embeddi
 - Supabase Auth user validation currently calls the Auth user endpoint for each request; this is intentionally conservative and adds a network round trip. A future optimization can validate asymmetric JWTs locally against Supabase JWKS with key-rotation tests.
 - PostgreSQL connection-per-operation is suitable for a small pilot; use Supabase's session pooler and tune connection limits for hosted workloads.
 - The MCP subprocess lifecycle, model-provider quotas, Chroma cold-start memory, load, backups/restore, and deployment-specific rate limiting still need validation.
-- There is no frontend or Vercel deployment yet.
+- The Next.js frontend is scaffolded under frontend/; the Vercel project and hosted API deployment are not yet configured.
 - No secrets are stored in this repository.
