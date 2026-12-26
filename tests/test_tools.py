@@ -71,21 +71,19 @@ def test_invalid_ticket_id_is_rejected(ticket_id):
         db.get_ticket(ticket_id)
 
 
-def test_mcp_tools_fail_closed_without_trusted_identity(monkeypatch):
-    monkeypatch.delenv("HELPDESK_USER", raising=False)
-    assert "error" in mcp_server.create_ticket("VPN issue")
-    assert "error" in mcp_server.get_ticket_status(1)
-    assert "error" in mcp_server.list_user_tickets()
+def test_mcp_tools_require_explicit_caller_identity():
+    assert "error" in mcp_server.create_ticket("", "VPN issue")
+    assert "error" in mcp_server.get_ticket_status("", 1)
+    assert "error" in mcp_server.list_user_tickets("")
 
 
-def test_mcp_tools_use_configured_identity(monkeypatch):
-    monkeypatch.setenv("HELPDESK_USER", "amit")
-    ticket = mcp_server.create_ticket("VPN issue", "high")
+def test_mcp_tools_scope_to_explicit_caller_identity():
+    ticket = mcp_server.create_ticket("amit", "VPN issue", "high")
     assert ticket["user"] == "amit"
-    assert mcp_server.get_ticket_status(ticket["id"])["id"] == ticket["id"]
+    assert mcp_server.get_ticket_status("amit", ticket["id"])["id"] == ticket["id"]
     other = db.create_ticket("riya", "Private issue")
-    assert "error" in mcp_server.get_ticket_status(other["id"])
-    tickets = mcp_server.list_user_tickets()["tickets"]
+    assert "error" in mcp_server.get_ticket_status("amit", other["id"])
+    tickets = mcp_server.list_user_tickets("amit")["tickets"]
     assert len(tickets) == 1
     assert {item["user"] for item in tickets} == {"amit"}
 
