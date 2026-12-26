@@ -17,6 +17,20 @@ VALID_PRIORITIES = {"low", "medium", "high"}
 MAX_USER_LENGTH = 100
 MAX_ISSUE_LENGTH = 2000
 
+@lru_cache(maxsize=1)
+def _firestore_repository():
+    """Create one process-local Firestore client when explicitly enabled."""
+    from src.firestore_repository import FirestoreTicketRepository
+    return FirestoreTicketRepository.from_environment()
+
+
+def _firestore_backend():
+    """Return the optional Firestore repository when explicitly configured."""
+    if os.getenv("TICKET_STORAGE_BACKEND", "sqlite").strip().lower() != "firestore":
+        return None
+    return _firestore_repository()
+
+
 
 @contextmanager
 def conn() -> Iterator[sqlite3.Connection]:
@@ -72,6 +86,9 @@ def _validated_text(value: str, field: str, maximum: int) -> str:
 
 def create_ticket(user: str, issue: str, priority: str = "medium") -> dict:
     """Create a ticket and return its persisted representation."""
+    backend = _firestore_backend()
+    if backend is not None:
+        return backend.create_ticket(user, issue, priority)
     user = _validated_text(user, "user", MAX_USER_LENGTH)
     issue = _validated_text(issue, "issue", MAX_ISSUE_LENGTH)
     if not isinstance(priority, str) or priority not in VALID_PRIORITIES:
@@ -95,6 +112,9 @@ def create_ticket(user: str, issue: str, priority: str = "medium") -> dict:
 
 def get_ticket(ticket_id: int) -> dict | None:
     """Return a ticket by positive numeric ID, or None when it does not exist."""
+    backend = _firestore_backend()
+    if backend is not None:
+        return backend.get_ticket(ticket_id)
     if isinstance(ticket_id, bool) or not isinstance(ticket_id, int) or ticket_id < 1:
         raise ValueError("ticket_id must be a positive integer")
     with conn() as connection:
@@ -111,6 +131,9 @@ def get_ticket(ticket_id: int) -> dict | None:
 
 def get_ticket_for_user(ticket_id: int, user: str) -> dict | None:
     """Return a ticket only when it belongs to the configured caller."""
+    backend = _firestore_backend()
+    if backend is not None:
+        return backend.get_ticket_for_user(ticket_id, user)
     if isinstance(ticket_id, bool) or not isinstance(ticket_id, int) or ticket_id < 1:
         raise ValueError("ticket_id must be a positive integer")
     user = _validated_text(user, "user", MAX_USER_LENGTH)
@@ -128,6 +151,9 @@ def get_ticket_for_user(ticket_id: int, user: str) -> dict | None:
 
 def list_tickets(user: str) -> list[dict]:
     """Return tickets belonging to an exact username, newest ID first."""
+    backend = _firestore_backend()
+    if backend is not None:
+        return backend.list_tickets(user)
     user = _validated_text(user, "user", MAX_USER_LENGTH)
     with conn() as connection:
         rows = connection.execute(
@@ -142,6 +168,9 @@ def list_tickets(user: str) -> list[dict]:
 
 def list_audit_events() -> list[dict]:
     """Return ticket audit events in insertion order."""
+    backend = _firestore_backend()
+    if backend is not None:
+        return backend.list_audit_events()
     with conn() as connection:
         rows = connection.execute(
             "SELECT * FROM ticket_audit_events ORDER BY id"
