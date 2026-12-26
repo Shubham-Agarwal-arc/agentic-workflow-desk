@@ -72,6 +72,11 @@ def test_scoring_uses_real_case_metadata_contract():
     assert result["issue_type_accuracy_at_1"] == 1.0
     assert result["priority_accuracy_at_1"] == 1.0
     assert result["resolution_accuracy_at_1"] == 1.0
+    assert result["majority_baseline_accuracy_at_1"] == {
+        "issue_type": 1.0,
+        "priority": 1.0,
+        "resolution": 1.0,
+    }
 
 
 def test_scoring_marks_unseen_outcome_pair_without_claiming_abstention():
@@ -86,5 +91,6 @@ def test_scoring_marks_unseen_outcome_pair_without_claiming_abstention():
     assert result["hit_rate_at_k"] == 0.0
     assert result["mrr_at_k"] == 0.0
     assert result["queries_without_same_type_and_resolution_in_training"] == 1
+    assert result["majority_baseline_accuracy_at_1"]["issue_type"] == 0.0
 
 

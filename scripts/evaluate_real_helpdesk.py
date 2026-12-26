@@ -14,7 +14,7 @@ import math
 import statistics
 import time
 import urllib.request
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Iterable
@@ -244,6 +244,13 @@ def score_retrieval(
 
     recalls, reciprocal_ranks, hit_rates, relevant_counts = [], [], [], []
     type_correct, priority_correct, resolution_correct = [], [], []
+    majority_correct: dict[str, list[bool]] = {
+        "issue_type": [], "priority": [], "resolution": []
+    }
+    majority_labels = {
+        field: Counter(record[field] for record in training_records).most_common(1)[0][0]
+        for field in majority_correct
+    }
     no_analog = 0
     for case in test_records:
         retrieved = list(retrieve_fn(case["query"], k))[:k]
@@ -271,6 +278,8 @@ def score_retrieval(
             type_correct.append(nearest.get("issue_type") == case["issue_type"])
             priority_correct.append(nearest.get("priority") == case["priority"])
             resolution_correct.append(nearest.get("resolution") == case["resolution"])
+        for field in majority_correct:
+            majority_correct[field].append(majority_labels[field] == case[field])
 
     return {
         "query_count": len(test_records),
@@ -281,6 +290,10 @@ def score_retrieval(
         "issue_type_accuracy_at_1": statistics.mean(type_correct),
         "priority_accuracy_at_1": statistics.mean(priority_correct),
         "resolution_accuracy_at_1": statistics.mean(resolution_correct),
+        "majority_baseline_accuracy_at_1": {
+            field: statistics.mean(values) for field, values in majority_correct.items()
+        },
+        "training_majority_labels": majority_labels,
         "queries_without_same_type_and_resolution_in_training": no_analog,
         "no_historical_analog_rate": no_analog / len(test_records),
     }
@@ -343,6 +356,14 @@ def run_evaluation(
     metrics["latency_ms_p50"] = _percentile(durations_ms, 0.50)
     metrics["latency_ms_p95"] = _percentile(durations_ms, 0.95)
     metrics["latency_scope"] = "warm Chroma retrieval only; excludes startup and LLM generation"
+    label_fields = ("issue_type", "priority", "resolution")
+
+    def label_counts(cases: list[dict]) -> dict[str, dict[str, int]]:
+        return {
+            field: dict(sorted(Counter(record[field] for record in cases).items()))
+            for field in label_fields
+        }
+
     return {
         "dataset": {
             "title": "Help Desk Tickets",
@@ -365,6 +386,8 @@ def run_evaluation(
             "duplicate_ticket_rows_collapsed": len(records) - group_count,
             "training_ticket_count": len(train),
             "heldout_query_count": len(test),
+            "training_label_counts": label_counts(train),
+            "heldout_label_counts": label_counts(test),
             "pre_cutoff_groups_without_resolved_training_example": max(
                 0, group_count - len(train) - len(test)
             ),
