@@ -103,15 +103,17 @@ def create_helpdesk_graph(
         except ValueError:
             configured_k = 3
         documents = retrieve_fn(query[:4000], k=max(1, min(configured_k, 10)))
-        passages = []
-        remaining = 12000
+        context = ""
+        separator = "\n\n---\n\n"
         for doc in documents:
             passage = f"[Source: {doc.metadata.get('source', 'unknown')}]\n{doc.page_content}"
+            joiner = separator if context else ""
+            remaining = 12000 - len(context) - len(joiner)
             if remaining <= 0:
                 break
-            passages.append(passage[:remaining])
-            remaining -= len(passages[-1])
-        context = "\n\n---\n\n".join(passages)
+            context += joiner + passage[:remaining]
+            if len(passage) > remaining:
+                break
         return {
             "context": context or "No relevant knowledge-base passages were found.",
             "user_request": query,
