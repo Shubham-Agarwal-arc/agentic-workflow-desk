@@ -3,8 +3,12 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+
+from dotenv import load_dotenv
 from langchain_chroma import Chroma
 from langchain_huggingface import HuggingFaceEmbeddings
+
+load_dotenv()
 
 ROOT = Path(__file__).resolve().parents[1]
 KB_DIR = ROOT / "kb"
