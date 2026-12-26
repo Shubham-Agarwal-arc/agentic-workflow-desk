@@ -16,6 +16,8 @@ This suite does not start Ollama or download the embedding model. It exercises t
 
 The hand-curated benchmark in `benchmarks/retrieval_golden.json` contains 20 paraphrased questions grounded in the eight Markdown helpdesk articles in `kb/`.
 
+This remains available as a quick local smoke check and is not run by GitHub Actions.
+
 ```bash
 python -m src.ingest
 python -m scripts.evaluate_retrieval --k 3

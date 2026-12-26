@@ -27,7 +27,7 @@ flowchart TD
 - The graph records the user's original request and blocks ticket tool calls unless that request explicitly asks for the action.
 - Ticket inputs are bounded and validated; ticket operations append local SQLite audit events.
 - Model-free end-to-end tests cover source context, ticket creation and retrieval, and blocking a tool call prompted only by retrieved text.
-- An embedding-backed 20-query retrieval smoke benchmark reports Recall@k and MRR@k.
+- A local-only embedding-backed 20-query synthetic smoke benchmark remains available for quick checks; CI uses the real-ticket evaluation instead.
 - A separate real-data evaluation downloads a pinned, attributed mirror of Mendeley Help Desk Tickets v3 and measures retrieval over a chronological holdout of historical cases.
 
 ## Prototype limits
@@ -103,7 +103,7 @@ The integration retrieval check needs a built Chroma index:
 pytest -m integration -q
 ```
 
-The synthetic source-labeled retrieval smoke benchmark needs the index:
+The local-only synthetic KB smoke benchmark needs the index:
 
 ```bash
 python -m scripts.evaluate_retrieval --k 3
@@ -145,7 +145,7 @@ scripts/                 Synthetic and real-data retrieval evaluation commands
 src/                     SQLite persistence, ingestion, retrieval, MCP server, and graph
 tests/                   Unit, model-free workflow, retrieval, and optional LLM tests
 docs/                    Evaluation methods and limitations
-.github/workflows/       Fast tests, synthetic retrieval, and real-data evaluation
+.github/workflows/       Fast tests and real-data retrieval evaluation
 ```
 
 ## Safety and scope

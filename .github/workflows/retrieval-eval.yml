@@ -1,13 +1,12 @@
-name: retrieval-evaluation
+name: real-helpdesk-data-evaluation
 
 on:
   push:
     branches: ["project/bootstrap"]
     paths:
-      - "benchmarks/**"
-      - "scripts/**"
-      - "src/**"
-      - "kb/**"
+      - "scripts/evaluate_real_helpdesk.py"
+      - "tests/test_real_helpdesk_eval.py"
+      - "docs/evaluation.md"
       - "requirements-eval.in"
       - "requirements-eval.txt"
       - ".github/workflows/retrieval-eval.yml"
@@ -17,8 +16,9 @@ permissions:
   contents: read
 
 jobs:
-  retrieval-benchmark:
+  real-helpdesk-evaluation:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,11 +30,14 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install --require-hashes -r requirements-eval.txt
-      - name: Build the Chroma knowledge index
-        run: python -m src.ingest
+      - name: Run out-of-time evaluation on real masked tickets
+        run: python -m scripts.evaluate_real_helpdesk --k 3 --output build/real-data-evaluation.json
         env:
           HF_HUB_DISABLE_TELEMETRY: "1"
-      - name: Measure Recall@3 and MRR@3
-        run: python -m scripts.evaluate_retrieval --k 3
-        env:
-          HF_HUB_DISABLE_TELEMETRY: "1"
+      - name: Upload aggregate evaluation report
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-helpdesk-evaluation
+          path: build/real-data-evaluation.json
+          if-no-files-found: error
+
