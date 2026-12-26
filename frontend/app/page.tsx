@@ -15,6 +15,7 @@ export default function Home() {
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
+  const apiConfigured = Boolean(process.env.NEXT_PUBLIC_API_URL);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -111,7 +112,7 @@ export default function Home() {
         </div>
       </aside>
       <section className="main-panel">
-        <header className="topbar"><div><p className="eyebrow">HELPDESK / ASSISTANT</p><h2>How can I help today?</h2></div><div className="status"><i /> Connected</div></header>
+        <header className="topbar"><div><p className="eyebrow">HELPDESK / ASSISTANT</p><h2>How can I help today?</h2></div><div className="status"><i /> {apiConfigured ? "API endpoint configured" : "API setup required"}</div></header>
         <div className="conversation">
           {messages.length === 0 ? (
             <div className="welcome">
