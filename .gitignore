@@ -20,3 +20,8 @@ chroma/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Next.js frontend build output
+frontend/.next/
+frontend/node_modules/
+frontend/out/
