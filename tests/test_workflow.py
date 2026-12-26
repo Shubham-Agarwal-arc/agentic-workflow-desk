@@ -57,9 +57,9 @@ def test_kb_question_reaches_model_with_source_grounding():
 
 def test_ticket_request_calls_tool_and_persists_retrievable_ticket():
     @tool
-    def create_ticket(issue: str, priority: str = "medium") -> dict:
+    def create_ticket(user: str, issue: str, priority: str = "medium") -> dict:
         """Create a ticket in the local test database."""
-        return db.create_ticket("amit", issue, priority)
+        return db.create_ticket(user, issue, priority)
 
     model = ScriptedModel(
         [
@@ -80,7 +80,7 @@ def test_ticket_request_calls_tool_and_persists_retrievable_ticket():
             AIMessage(content="Created ticket 1."),
         ]
     )
-    graph = create_helpdesk_graph(model, [create_ticket], lambda query, k: [])
+    graph = create_helpdesk_graph(model, [create_ticket], lambda query, k: [], user_id="amit")
 
     result = invoke(
         graph,
@@ -127,6 +127,7 @@ def test_retrieved_instructions_cannot_authorize_ticket_creation():
         model,
         [create_ticket],
         lambda query, k: [injected_document],
+        user_id="amit",
     )
 
     result = invoke(graph, "How do I reset my password?")
