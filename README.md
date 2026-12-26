@@ -35,7 +35,7 @@ flowchart TD
 
 - Supabase: Auth + PostgreSQL.
 - Render: Python API container.
-- Vercel: future frontend; no frontend application is included in this repository yet.
+- Vercel: Next.js frontend in frontend/; deployment is pending branch/secret configuration.
 
 See docs/supabase-render-deployment.md and .env.production.example. Keep the database URL and inference key in Render's secret environment variables. Use only the Supabase publishable key in frontend code.
 
