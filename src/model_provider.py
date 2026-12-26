@@ -44,21 +44,10 @@ def create_chat_model():
 
 
 def probe_chat_model() -> None:
-    """Perform a low-cost provider connectivity check without user content."""
-    provider = os.getenv("MODEL_PROVIDER", "ollama").strip().lower()
-    if provider == "ollama":
-        from urllib.request import urlopen
-        base = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
-        with urlopen(base + "/api/tags", timeout=5):
-            return
-    if provider == "openai-compatible":
-        from urllib.request import Request, urlopen
-        base = _required("MODEL_BASE_URL").rstrip("/")
-        request = Request(
-            base + "/models",
-            headers={"Authorization": f"Bearer {_required('MODEL_API_KEY')}"},
-            method="GET",
-        )
-        with urlopen(request, timeout=5):
-            return
-    raise RuntimeError("Unsupported MODEL_PROVIDER")
+    """Validate model configuration without calling a provider-specific listing API.
+
+    OpenAI-compatible services can allow chat completions while denying model-list
+    requests. Actual inference is exercised by /api/chat; readiness checks only
+    that the configured model client can be constructed.
+    """
+    create_chat_model()
