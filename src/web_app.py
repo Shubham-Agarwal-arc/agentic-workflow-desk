@@ -121,13 +121,30 @@ def _readiness_error_detail(error: Exception) -> str:
     return detail
 
 
+def _readiness_failure_detail(error: Exception) -> str:
+    """Return a non-sensitive database/provider failure category for logs."""
+    message = str(error).lower()
+    categories = (
+        (("password authentication failed", "authentication failed", "invalid password"), "authentication_rejected"),
+        (("could not translate host name", "name or service not known", "nodename nor servname"), "host_unresolved"),
+        (("connection timed out", "operation timed out", "timeout expired"), "connection_timeout"),
+        (("connection refused",), "connection_refused"),
+        (("no route to host", "network is unreachable"), "network_unreachable"),
+        (("ssl", "tls"), "tls_error"),
+    )
+    for needles, category in categories:
+        if any(needle in message for needle in needles):
+            return f"{type(error).__name__}: {category}"
+    return type(error).__name__
+
+
 async def readiness(_: StarletteRequest) -> JSONResponse:
     def probe() -> tuple[str, str | None]:
         from src.model_provider import probe_chat_model
         try:
             probe_chat_model()
         except Exception as error:
-            detail = f"HTTP {error.code}" if isinstance(error, HTTPError) else type(error).__name__
+            detail = _readiness_failure_detail(error)
             return "model", detail
         try:
             from src import db
@@ -140,7 +157,7 @@ async def readiness(_: StarletteRequest) -> JSONResponse:
     try:
         status, error_type = await asyncio.wait_for(asyncio.to_thread(probe), timeout=8)
     except Exception as error:
-        status, error_type = "timeout", type(error).__name__
+        status, error_type = "timeout", _readiness_failure_detail(error)
     if status != "ready":
         print(f"Readiness probe failed: {status} ({error_type})", flush=True)
         return JSONResponse({"status": "not_ready"}, status_code=503)
