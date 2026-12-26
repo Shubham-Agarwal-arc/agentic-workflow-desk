@@ -24,7 +24,7 @@ flowchart TD
 
 - Policy and troubleshooting answers use retrieved Markdown knowledge-base passages.
 - The HTTP route verifies an OIDC bearer JWT and an allowed group before binding the verified subject to ticket operations.
-- The graph blocks unrequested ticket operations and overwrites the model-supplied ticket owner with its graph-bound subject.
+- The graph blocks unrequested ticket operations and overwrites model-supplied ticket owners with the authenticated subject. HTTP graphs disable in-memory conversation checkpointing and use a bounded per-subject graph cache.
 - Ticket inputs are bounded and validated; ticket operations append local SQLite audit events.
 - Model-free end-to-end tests cover source context, ticket creation and retrieval, and blocking a tool call prompted only by retrieved text.
 - A local-only embedding-backed 20-query synthetic smoke benchmark remains available for quick checks; CI uses the real-ticket evaluation instead.
@@ -38,8 +38,8 @@ flowchart TD
 - The benchmark is a small synthetic set derived from the same eight KB articles. It does not establish answer correctness or production retrieval quality.
 - The real-data evaluation uses a curated subset of masked historical tickets and weak relevance labels from issue type and recorded resolution. It does not establish generated-answer correctness, groundedness, or broad production quality.
 - The optional Ollama evaluation remains model-dependent and needs a reviewed baseline.
-- This repository is not production-ready yet: it has no multi-user authentication provider, no tamper-evident audit sink, no backup/retention policy, and no deployed service monitoring.
-- This project has no production identity, approvals, retention controls, monitoring, or service-level guarantees.
+- The HTTP service includes bounded request bodies/concurrency, HTTPS-only production OIDC configuration, request timeouts, and dependency readiness probes. These controls do not replace a managed gateway, durable database, tamper-evident audit sink, backups, monitoring, or staging validation.
+- Production launch remains blocked on deployment-specific controls and evidence listed in [production readiness](docs/production-readiness.md).
 
 ## HTTP service prototype
 

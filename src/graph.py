@@ -5,6 +5,7 @@ import asyncio
 import os
 import re
 import sys
+from collections import OrderedDict
 from collections.abc import Callable
 from typing import Annotated, TypedDict
 
@@ -93,6 +94,8 @@ def create_helpdesk_graph(
     tools: list,
     retrieve_fn: Callable,
     user_id: str | None = None,
+    *,
+    checkpoint: bool = True,
 ):
     """Build a testable graph with injected model, tools, and retrieval."""
     tool_node = ToolNode(tools)
@@ -187,10 +190,10 @@ def create_helpdesk_graph(
     graph.add_edge("bind_identity", "tools")
     graph.add_edge("tools", "agent")
     graph.add_edge("deny_tools", END)
-    return graph.compile(checkpointer=MemorySaver())
+    return graph.compile(checkpointer=MemorySaver() if checkpoint else None)
 
 
-async def build_graph(user_id: str | None = None):
+async def build_graph(user_id: str | None = None, *, checkpoint: bool = True):
     """Build the async graph; retain its MCP client through graph execution."""
     user_id = user_id or os.getenv("HELPDESK_USER", "").strip()
     if not user_id:
@@ -211,12 +214,13 @@ async def build_graph(user_id: str | None = None):
 
     from src.retriever import retrieve
 
-    return create_helpdesk_graph(llm, tools, retrieve, user_id=user_id)
+    return create_helpdesk_graph(llm, tools, retrieve, user_id=user_id, checkpoint=checkpoint)
 
 
 
-_service_graphs = {}
+_service_graphs = OrderedDict()
 _service_graphs_lock = asyncio.Lock()
+_MAX_CACHED_GRAPHS = 64
 
 
 async def get_service_graph(user_id: str):
@@ -227,8 +231,12 @@ async def get_service_graph(user_id: str):
     async with _service_graphs_lock:
         graph = _service_graphs.get(subject)
         if graph is None:
-            graph = await build_graph(user_id=subject)
+            graph = await build_graph(user_id=subject, checkpoint=False)
             _service_graphs[subject] = graph
+            while len(_service_graphs) > _MAX_CACHED_GRAPHS:
+                _service_graphs.popitem(last=False)
+        else:
+            _service_graphs.move_to_end(subject)
         return graph
 
 

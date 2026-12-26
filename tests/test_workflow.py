@@ -71,6 +71,7 @@ def test_ticket_request_calls_tool_and_persists_retrievable_ticket():
                         "args": {
                             "issue": "VPN is not connecting",
                             "priority": "high",
+                            "user": "attacker-controlled",
                         },
                         "id": "create-1",
                         "type": "tool_call",
@@ -89,6 +90,7 @@ def test_ticket_request_calls_tool_and_persists_retrievable_ticket():
 
     tickets = db.list_tickets("amit")
     assert len(tickets) == 1
+    assert db.list_tickets("attacker-controlled") == []
     stored = db.get_ticket(tickets[0]["id"])
     assert stored["issue"] == "VPN is not connecting"
     assert stored["priority"] == "high"

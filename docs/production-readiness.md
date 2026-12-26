@@ -1,28 +1,24 @@
 # Production readiness
 
-## Implemented code paths
-- OIDC bearer JWTs are verified against configured JWKS with an RS256/ES256
-  algorithm allowlist and issuer, audience, expiry, issued-at, and subject checks.
-- Group authorization requires an intersection with configured allowed groups.
-- The graph overwrites model-supplied ticket-owner arguments with the authenticated
-  subject bound to that graph instance.
-- HTTP bodies are streamed and capped at 8 KiB before parsing; messages are
-  limited to 4,000 characters.
-- Host/group configuration is validated at startup; authentication errors are generic.
-- Graph objects are cached by authenticated subject and cleared during shutdown.
+## Implemented application controls
 
-## Unverified boundaries and remaining requirements
-- Auth tests use generated local keys and mocked JWKS lookup. Provider discovery,
-  key rotation, revocation, TLS, clock skew, and outages remain untested.
-- The process cache is unbounded by subject count. MCP session/subprocess reuse and
-  cleanup require repeated-call and shutdown verification.
-- Configure per-subject and per-IP throttling at a trusted gateway; no distributed
-  application rate limiter is included.
-- SQLite is local single-writer storage. Backups, restore drills, migrations,
-  encryption, retention, and tamper-resistant audit storage remain outstanding.
-- `/readyz` checks configuration only; it does not probe Ollama, Chroma, or DB health.
-- Docker packaging is unvalidated until built and smoke-tested in the target environment.
-- Monitoring, alerting, incident response, scanning, and service objectives remain.
+- OIDC bearer JWT verification uses configured JWKS, an explicit RS256/ES256 allowlist, issuer, audience, expiry, issued-at, subject, and group checks.
+- Invalid tokens return 401; JWKS/identity-provider failures return a generic 503. JWKS lookup runs off the ASGI event loop.
+- Production startup requires HTTPS for issuer and JWKS endpoints.
+- The graph overwrites model-supplied ticket-owner arguments with the authenticated subject before MCP execution.
+- Request bodies are streamed and capped at 8 KiB; messages are capped at 4,000 characters.
+- Graph construction is bounded to a 64-subject process-local LRU. HTTP graphs disable in-memory conversation checkpointing; CLI graphs retain local conversational memory.
+- Concurrent model requests are capped per process, request execution has a timeout, and readiness probes Ollama and SQLite.
 
-Do not call this project production-ready or expose it as a shared service until
-the remaining controls are implemented and validated.
+## Remaining launch blockers
+
+1. Put the app behind a managed TLS gateway with distributed per-subject and per-IP rate limits, connection limits, request timeouts, and network ACLs. In-process concurrency limits are not distributed rate limiting.
+2. Replace SQLite with managed transactional storage before multi-instance deployment; implement migrations, encrypted backups, restore drills, retention, and access controls.
+3. Validate a real OIDC tenant in staging, including discovery, key rotation, group mapping, outage behavior, and revocation/logout policy.
+4. Send audit events to a durable tamper-evident sink with retention, access review, and alerting. SQLite audit rows are mutable.
+5. Load-test MCP process/session creation, cancellation, and shutdown; prove no orphaned subprocesses or leaked pipes remain.
+6. Pin and evaluate the model, secure Chroma persistence, run prompt-injection and answer-grounding evaluations, and establish capacity limits.
+7. Add structured redacted logs, metrics, tracing, dashboards, alerts, incident response, vulnerability scanning, SBOMs, and dependency update policy.
+8. Build, scan, deploy, and smoke-test in the selected environment, including failover, backup/restore, restart, load, and rollback.
+
+Do not call the project production-ready or expose it as a shared service until these deployment-specific blockers have owners and validation evidence.
