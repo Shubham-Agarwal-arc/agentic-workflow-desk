@@ -44,6 +44,10 @@ The selected direction is **Vercel for the web frontend** and a **managed OIDC p
 
 See [Vercel deployment architecture](docs/vercel-deployment.md) for the split deployment, token contract, data services, and rollout gates. No Vercel project is currently connected or deployed, and no identity provider tenant has been selected or validated.
 
+## Zero-cost deployment direction
+
+The selected budget-first direction is Vercel for a future frontend, Firebase Authentication with Google sign-in for managed identity, and Cloud Run for a small serverless API pilot. This is not yet deployable: the current service uses local SQLite, local ChromaDB, and Ollama. Read the [zero-cost deployment plan](docs/zero-cost-deployment.md) before enabling billing or deploying anything.
+
 ## HTTP service prototype
 
 See [deployment instructions](docs/deployment.md). The Dockerfile is provider-neutral scaffolding. Configure OIDC, allowed groups/hosts, Ollama connectivity, and persistent `/app/data`. Run one worker and configure gateway-level rate limiting. No target deployment has been validated.

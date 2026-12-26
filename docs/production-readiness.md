@@ -12,6 +12,13 @@
 
 ## Selected hosting and identity direction
 
+- **Budget-first backend:** Google Cloud Run request-based billing, scale-to-zero, maximum one instance, and small CPU/memory limits. A billing account is required; free-tier overages can be billed. Do not deploy until an applicable spend cap is verified.
+- **Managed identity recommendation:** Firebase Authentication with Google sign-in on Spark; do not use generic OIDC/SAML providers on Spark for a larger free pilot because their free daily-active-user allowance is much smaller. The API still needs Firebase JWT verification and trusted custom group claims.
+- **State migration:** SQLite and local Chroma are not durable on Cloud Run. Firestore adapter and reproducible cold-start vector index are prerequisites for a pilot.
+- See [zero-cost deployment plan](zero-cost-deployment.md) for cost controls, quotas, and blockers.
+
+## Selected hosting and identity direction
+
 - **Web UI:** Vercel, when a web frontend is added. The current repository is a Python service and has no connected Vercel project.
 - **Authentication:** managed OIDC. The provider/tenant is intentionally not hard-coded; its issuer, API audience, JWKS URI, group claim, and approved groups must be selected and validated in staging.
 - **Python API:** separate long-running container service. Do not deploy this current service as a Vercel Function because it relies on MCP stdio subprocesses, persistent local data, and model/vector dependencies.

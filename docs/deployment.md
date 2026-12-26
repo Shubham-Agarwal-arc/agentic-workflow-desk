@@ -21,6 +21,10 @@ Run one worker with the current SQLite backend; do not horizontally scale this v
 
 ## Selected target architecture
 
+The budget-first backend direction is Google Cloud Run with request-based billing, zero minimum instances, and a maximum of one instance. Managed authentication is planned with Firebase Authentication using Google sign-in on the Spark plan. See [zero-cost deployment plan](zero-cost-deployment.md) for free-tier constraints, spend-cap requirements, and why the current SQLite/Chroma/Ollama service must not yet be deployed.
+
+## Selected target architecture
+
 Use Vercel for the future web UI and a separate container platform for the Python API/worker. Use a managed OIDC provider for sign-in and issue API-audience access tokens. The backend must continue validating issuer, audience, signature, expiry, and allowed group claims itself; Vercel deployment protection is not end-user authentication. Detailed design and rollout gates are in [Vercel deployment architecture](vercel-deployment.md).
 
 Before production, replace SQLite with managed PostgreSQL, move vector retrieval to a durable managed store (for example pgvector), use a private reachable inference endpoint, establish backup/restore and audit retention, validate the real OIDC tenant, and load-test MCP process cleanup.
