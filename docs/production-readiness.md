@@ -10,14 +10,23 @@
 - Graph construction is bounded to a 64-subject process-local LRU. HTTP graphs disable in-memory conversation checkpointing; CLI graphs retain local conversational memory.
 - Concurrent model requests are capped per process, request execution has a timeout, and readiness probes Ollama and SQLite.
 
+## Selected hosting and identity direction
+
+- **Web UI:** Vercel, when a web frontend is added. The current repository is a Python service and has no connected Vercel project.
+- **Authentication:** managed OIDC. The provider/tenant is intentionally not hard-coded; its issuer, API audience, JWKS URI, group claim, and approved groups must be selected and validated in staging.
+- **Python API:** separate long-running container service. Do not deploy this current service as a Vercel Function because it relies on MCP stdio subprocesses, persistent local data, and model/vector dependencies.
+- **Persistence:** managed PostgreSQL plus durable vector storage before multi-instance operation; object storage or a managed audit service for immutable audit exports.
+
+See [Vercel deployment architecture](vercel-deployment.md) for trust boundaries and environment configuration.
+
 ## Remaining launch blockers
 
-1. Put the app behind a managed TLS gateway with distributed per-subject and per-IP rate limits, connection limits, request timeouts, and network ACLs. In-process concurrency limits are not distributed rate limiting.
-2. Replace SQLite with managed transactional storage before multi-instance deployment; implement migrations, encrypted backups, restore drills, retention, and access controls.
-3. Validate a real OIDC tenant in staging, including discovery, key rotation, group mapping, outage behavior, and revocation/logout policy.
+1. Select and provision the managed OIDC tenant; test authorization-code flow with PKCE, API audience, issuer/JWKS rotation, group mapping, session expiry, logout/revocation policy, and provider outage behavior.
+2. Provision the Vercel frontend project and separate backend container service. Configure TLS, private service-to-service access, distributed per-subject/per-IP rate limits, connection limits, request timeouts, and network ACLs.
+3. Replace SQLite with managed transactional storage before multi-instance deployment; implement migrations, encrypted backups, restore drills, retention, and access controls.
 4. Send audit events to a durable tamper-evident sink with retention, access review, and alerting. SQLite audit rows are mutable.
 5. Load-test MCP process/session creation, cancellation, and shutdown; prove no orphaned subprocesses or leaked pipes remain.
-6. Pin and evaluate the model, secure Chroma persistence, run prompt-injection and answer-grounding evaluations, and establish capacity limits.
+6. Pin and evaluate the model, secure vector-store persistence, run prompt-injection and answer-grounding evaluations, and establish capacity limits.
 7. Add structured redacted logs, metrics, tracing, dashboards, alerts, incident response, vulnerability scanning, SBOMs, and dependency update policy.
 8. Build, scan, deploy, and smoke-test in the selected environment, including failover, backup/restore, restart, load, and rollback.
 
