@@ -1,22 +1,15 @@
-"""ChromaDB retrieval helpers with bounded inputs."""
+"""ChromaDB retrieval helpers with bounded inputs and cold-start indexing."""
 from __future__ import annotations
-
 import os
 from functools import lru_cache
-
 from langchain_chroma import Chroma
-from src.ingest import COLLECTION, PERSIST_DIR, get_embeddings
-
+from src.ingest import COLLECTION, PERSIST_DIR, ensure_index, get_embeddings
 
 @lru_cache(maxsize=1)
 def get_store() -> Chroma:
-    """Open and cache the persistent helpdesk knowledge collection."""
-    return Chroma(
-        collection_name=COLLECTION,
-        embedding_function=get_embeddings(),
-        persist_directory=PERSIST_DIR,
-    )
-
+    """Open the collection after ensuring it matches the packaged KB."""
+    ensure_index()
+    return Chroma(collection_name=COLLECTION, embedding_function=get_embeddings(), persist_directory=PERSIST_DIR)
 
 def retrieve(query: str, k: int | None = None):
     """Return a bounded number of relevant knowledge documents."""

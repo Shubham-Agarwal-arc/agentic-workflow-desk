@@ -1,7 +1,9 @@
-"""Ingest Markdown helpdesk articles into a persistent Chroma collection."""
+"""Ingest and reproducibly rebuild Markdown helpdesk articles in Chroma."""
 from __future__ import annotations
 
+import hashlib
 import os
+from functools import lru_cache
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -34,25 +36,57 @@ def chunks():
             yield paragraph, {"source": path.name, "chunk": index}
 
 
-def ingest() -> int:
-    """Rebuild the collection from the current KB, avoiding duplicate chunks."""
-    items = list(chunks())
-    if not items:
-        raise RuntimeError(f"No Markdown knowledge articles found in {KB_DIR}")
-    store = Chroma(
+def _fingerprint(items: list[tuple[str, dict]]) -> str:
+    digest = hashlib.sha256()
+    for text, metadata in items:
+        digest.update(metadata["source"].encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(str(metadata["chunk"]).encode("ascii"))
+        digest.update(b"\0")
+        digest.update(text.encode("utf-8"))
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def _open_store() -> Chroma:
+    return Chroma(
         collection_name=COLLECTION,
         embedding_function=get_embeddings(),
         persist_directory=PERSIST_DIR,
     )
-    existing = store.get()
-    if existing.get("ids"):
-        store.delete(ids=existing["ids"])
+
+
+@lru_cache(maxsize=1)
+def ensure_index() -> int:
+    """Ensure Chroma matches the packaged KB; rebuild after an ephemeral cold start."""
+    items = list(chunks())
+    if not items:
+        raise RuntimeError(f"No Markdown knowledge articles found in {KB_DIR}")
+    fingerprint = _fingerprint(items)
+    store = _open_store()
+    existing = store.get(include=["metadatas"])
+    ids = existing.get("ids") or []
+    metadatas = existing.get("metadatas") or []
+    if (
+        len(ids) == len(items)
+        and len(metadatas) == len(items)
+        and all(meta and meta.get("kb_fingerprint") == fingerprint for meta in metadatas)
+    ):
+        return len(items)
+    if ids:
+        store.delete(ids=ids)
     store.add_texts(
         texts=[text for text, _ in items],
-        metadatas=[metadata for _, metadata in items],
+        metadatas=[{**meta, "kb_fingerprint": fingerprint} for _, meta in items],
         ids=[f"{meta['source']}::{meta['chunk']}" for _, meta in items],
     )
     return len(items)
+
+
+def ingest() -> int:
+    """Force a clean rebuild from the current versioned Markdown KB."""
+    ensure_index.cache_clear()
+    return ensure_index()
 
 
 def main() -> None:

@@ -16,7 +16,7 @@ Configure OIDC issuer, audience, JWKS URL, group claim, allowed groups, and expl
 Run one worker with the current SQLite backend; do not horizontally scale this version. Put it behind a trusted TLS gateway with distributed per-user and per-IP rate limiting, request timeouts, and network restrictions.
 
 - `/healthz` is liveness.
-- `/readyz` checks Ollama `/api/tags` and SQLite connectivity.
+- `/readyz` checks the configured inference provider and the selected SQLite or Firestore storage backend.
 - `POST /api/chat` requires an OIDC bearer token and a JSON body with `message`.
 
 ## Selected target architecture
@@ -30,3 +30,6 @@ Use Vercel for the future web UI and a separate container platform for the Pytho
 Before production, replace SQLite with managed PostgreSQL, move vector retrieval to a durable managed store (for example pgvector), use a private reachable inference endpoint, establish backup/restore and audit retention, validate the real OIDC tenant, and load-test MCP process cleanup.
 
 No Vercel project is currently connected, no backend container platform has been selected, and no deployment has been validated.
+
+
+For a Cloud Run pilot, configure Firestore, a private OpenAI-compatible tool-calling inference endpoint (or an approved Ollama-compatible service), and CHROMA_DIR=/tmp/chroma. The KB index is rebuilt from the versioned kb/ Markdown files on first retrieval after a cold start. See the zero-cost deployment plan for remaining cost, cold-start, and staging gates.

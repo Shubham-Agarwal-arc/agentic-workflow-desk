@@ -11,7 +11,6 @@ from typing import Annotated, TypedDict
 
 from dotenv import load_dotenv
 from langchain_core.messages import SystemMessage, ToolMessage
-from langchain_ollama import ChatOllama
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
@@ -208,9 +207,9 @@ async def build_graph(user_id: str | None = None, *, checkpoint: bool = True):
         }
     )
     tools = await client.get_tools()
-    model = os.getenv("OLLAMA_MODEL", "llama3.1:8b")
-    base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
-    llm = ChatOllama(model=model, base_url=base_url, temperature=0).bind_tools(tools)
+    from src.model_provider import create_chat_model
+
+    llm = create_chat_model().bind_tools(tools)
 
     from src.retriever import retrieve
 

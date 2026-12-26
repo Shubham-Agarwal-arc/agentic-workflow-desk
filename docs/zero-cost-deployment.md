@@ -138,3 +138,10 @@ For Firebase Google sign-in, set the API verifier configuration to:
 A trusted administrator must assign the `groups: ["helpdesk-users"]` custom claim using the Firebase Admin SDK. Do not let the client set it. The existing API's generic RS256 OIDC verifier uses these values without weakening issuer, audience, expiry, subject, or group validation.
 
 The emulator workflow is not a substitute for a staging-project smoke test: it cannot prove IAM bindings, production indexes, billing safeguards, Firebase custom-claim issuance, Cloud Run networking, or the selected inference endpoint. Those still require access to the user's dedicated Google Cloud/Firebase projects and an explicit billing approval.
+
+
+## Cold-start retrieval and model provider
+
+The Chroma collection now carries a SHA-256 fingerprint of the versioned Markdown KB. On first retrieval in a process, the service compares the packaged KB snapshot with collection metadata and rebuilds the index when it is missing or stale. For Cloud Run, set CHROMA_DIR=/tmp/chroma; this is intentionally ephemeral and rebuilt from kb/*.md after each cold start. The embedding model is still downloaded/loaded at runtime unless baked into the image, so measure cold-start duration, memory, image size, and egress before deploying. Keep the KB small for the pilot.
+
+The graph now selects inference through MODEL_PROVIDER. ollama remains the default for local development. openai-compatible uses an HTTPS endpoint, a model that supports tool calling, MODEL_NAME, and a secret-injected MODEL_API_KEY; install the optional dependency with pip install -r requirements.inference.txt. This interface does not make inference free: verify provider quota, pricing, data retention, and regional network costs before choosing a service. Never put the key in a frontend variable or commit it. /readyz probes the selected provider's models endpoint without sending user content.

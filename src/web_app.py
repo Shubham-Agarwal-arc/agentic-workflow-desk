@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio, json, os
 from contextlib import asynccontextmanager
 from functools import lru_cache
-from urllib.request import urlopen
 import jwt
 from jwt import PyJWKClient
 from jwt.exceptions import InvalidTokenError, PyJWKClientError
@@ -70,8 +69,9 @@ async def health(_: Request) -> JSONResponse: return JSONResponse({"status":"ok"
 
 def _dependency_probe() -> None:
     from src import db
-    base=os.getenv("OLLAMA_BASE_URL","http://localhost:11434").rstrip("/")
-    with urlopen(base+"/api/tags",timeout=3): pass
+    from src.model_provider import probe_chat_model
+
+    probe_chat_model()
     if os.getenv("TICKET_STORAGE_BACKEND","sqlite").strip().lower() == "firestore":
         repository = db._firestore_repository()
         repository.client.collection("_system").document("_health").get(timeout=3)

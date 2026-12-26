@@ -90,8 +90,10 @@ Copy `.env.example` to `.env`. Set `HELPDESK_USER` only from a trusted single-us
 ### 3. Build the knowledge index and run the CLI
 
 ```bash
-python -m src.ingest
 python -m src.main
+
+# Optional: force a rebuild of the local Chroma index
+python -m src.ingest
 ```
 
 Type `exit` to stop.
@@ -139,7 +141,7 @@ uv pip compile --generate-hashes --python-version 3.11 --universal --torch-backe
 benchmarks/              Source-labeled retrieval benchmark queries
 kb/                      Synthetic helpdesk policy and troubleshooting articles
 scripts/                 Synthetic and real-data retrieval evaluation commands
-src/                     SQLite persistence, ingestion, retrieval, MCP server, and graph
+src/                     SQLite/Firestore persistence, ingestion, retrieval, model provider, MCP server, and graph
 tests/                   Unit, model-free workflow, retrieval, and optional LLM tests
 docs/                    Evaluation, deployment, and production-readiness documentation
 .github/workflows/       Fast tests and real-data retrieval evaluation
