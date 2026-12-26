@@ -1,156 +1,71 @@
 # Agentic Workflow Desk
 
-An educational IT-helpdesk prototype combining **LangGraph**, **MCP**, **RAG with ChromaDB**, a local **Ollama** model, and deterministic tests.
+An IT-helpdesk agent prototype combining LangGraph, MCP, RAG with ChromaDB, and a configurable tool-calling model.
 
-> Status: OIDC-protected service prototype. Authentication tests use mocked JWKS keys and no real identity provider or deployment has been validated. Do not expose this as a shared production service.
+> Status: Supabase Auth and PostgreSQL adapters are implemented on the project branch. A live hosted API still requires the private Supabase database connection string and a configured remote inference provider. Do not expose it as production-ready until the deployment gates in docs/production-readiness.md pass.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    U[User / CLI] --> R[LangGraph retrieve node]
-    R --> V[(ChromaDB knowledge base)]
-    R --> A[Ollama tool-calling agent]
-    A -->|answer| E[Response]
-    A -->|explicit ticket action| G[User-intent gate]
-    G --> T[LangGraph ToolNode]
-    T --> C[MCP client over stdio]
-    C --> M[MCP FastMCP server]
-    M --> D[(SQLite tickets and audit events)]
-    T --> A
+    U[Web client] -->|Supabase Auth access token| A[Python ASGI API]
+    A -->|validate token with Auth API| S[Supabase Auth]
+    A --> G[LangGraph agent]
+    G --> R[Chroma retrieval]
+    G --> M[MCP ticket tools]
+    M --> P[(Supabase PostgreSQL)]
+    P --> T[tickets + audit events]
+    G --> L[Tool-calling model provider]
+    A --> O[JSON response]
 ```
 
 ## Implemented
 
-- Policy and troubleshooting answers use retrieved Markdown knowledge-base passages.
-- The HTTP route verifies an OIDC bearer JWT and an allowed group before binding the verified subject to ticket operations.
-- The graph blocks unrequested ticket operations and overwrites model-supplied ticket owners with the authenticated subject. HTTP graphs disable in-memory conversation checkpointing and use a bounded per-subject graph cache.
-- Ticket inputs are bounded and validated; SQLite remains the local default, with an optional Firestore ticket/audit backend for a Cloud Run pilot.
-- Model-free end-to-end tests cover source context, ticket creation and retrieval, and blocking a tool call prompted only by retrieved text.
-- CI runs the real-ticket retrieval evaluation; it does not grade generated answers or prove tool-selection reliability.
+- Supabase Auth access tokens are validated against the Supabase Auth /auth/v1/user endpoint before a caller identity is accepted.
+- The verified Supabase Auth user UUID is bound to ticket operations; model-supplied owners are overwritten at the graph boundary.
+- Ticket persistence supports SQLite for local development, optional Firestore, and Supabase PostgreSQL.
+- Supabase PostgreSQL operations use parameterized SQL and write ticket creation/audit records in one transaction.
+- Database access is server-side only. The browser must never receive SUPABASE_DB_URL.
+- Ticket tables have RLS enabled with no browser-facing policies or grants. The server connects using the private PostgreSQL connection string.
+- Request bodies, message length, concurrency, and execution time are bounded.
+- The model provider remains configurable: local Ollama for development or a private OpenAI-compatible HTTPS tool-calling endpoint for hosting.
+- Chroma rebuilds its index from the versioned Markdown knowledge base when the local index is missing or stale.
 
-## Prototype limits
+## Hosting split
 
-- The action gate is defense in depth, not authentication. Ticket tools fail closed without `HELPDESK_USER`; this value must come from a trusted single-user launcher.
-- Retrieved content and model output still require review; the gate does not prove full prompt-injection resistance.
-- SQLite is suitable only for a local single-user process here. Audit rows are not tamper-evident and have no retention or monitoring controls.
-- Mock-key tests do not prove integration with a real identity provider.
-- The HTTP service includes bounded request bodies/concurrency, HTTPS-only production OIDC configuration, request timeouts, and dependency readiness probes. These controls do not replace a managed gateway, durable database, tamper-evident audit sink, backups, monitoring, or staging validation.
-- Production launch remains blocked on deployment-specific controls and evidence listed in [production readiness](docs/production-readiness.md).
+- Supabase: Auth + PostgreSQL.
+- Render: Python API container.
+- Vercel: future frontend; no frontend application is included in this repository yet.
 
-## Hosting decision: Vercel + managed OIDC
+See docs/supabase-render-deployment.md and .env.production.example. Keep the database URL and inference key in Render's secret environment variables. Use only the Supabase publishable key in frontend code.
 
-The selected direction is **Vercel for the web frontend** and a **managed OIDC provider** for user authentication. This repository currently contains a Python ASGI service, MCP stdio subprocesses, ChromaDB, Ollama connectivity, and SQLite. It is not a stateless frontend and should not be moved wholesale into Vercel Functions: local files, long-lived MCP process/session assumptions, model inference, and SQLite persistence do not fit a serverless request lifecycle.
+## Local development
 
-See [Vercel deployment architecture](docs/vercel-deployment.md) for the split deployment, token contract, data services, and rollout gates. No Vercel project is currently connected or deployed, and no identity provider tenant has been selected or validated.
-
-## Zero-cost deployment direction
-
-The selected budget-first direction is Vercel for a future frontend, Firebase Authentication with Google sign-in for managed identity, and Cloud Run for a small serverless API pilot. This is not yet deployable: the current service uses local SQLite, local ChromaDB, and Ollama. Read the [zero-cost deployment plan](docs/zero-cost-deployment.md) before enabling billing or deploying anything.
-
-## HTTP service prototype
-
-See [deployment instructions](docs/deployment.md). The Dockerfile is provider-neutral scaffolding. Configure OIDC, allowed groups/hosts, Ollama connectivity, and persistent `/app/data`. Run one worker and configure gateway-level rate limiting. No target deployment has been validated.
-
-## Requirements
-
-- Python 3.11 or newer
-- [Ollama](https://ollama.com/) running locally
-- A tool-calling model, e.g. `llama3.1:8b`
-
-## Quick start
-
-### 1. Create an environment
-
-Windows PowerShell:
+Python 3.11+ and Ollama are required for the default local model.
 
 ```powershell
 py -3.11 -m venv .venv
-.venv\\Scripts\\Activate.ps1
+.venv\Scripts\Activate.ps1
 python -m pip install --require-hashes -r requirements.txt
-```
-
-macOS / Linux:
-
-```bash
-python3.11 -m venv .venv
-source .venv/bin/activate
-python -m pip install --require-hashes -r requirements.txt
-```
-
-### 2. Configure Ollama
-
-```bash
 ollama pull llama3.1:8b
 ollama serve
-```
-
-Copy `.env.example` to `.env`. Set `HELPDESK_USER` only from a trusted single-user launcher; this setting is not an authentication mechanism for a shared service.
-
-### 3. Build the knowledge index and run the CLI
-
-```bash
 python -m src.main
-
-# Optional: force a rebuild of the local Chroma index
-python -m src.ingest
 ```
 
-Type `exit` to stop.
+SQLite remains the default local persistence backend. To use Supabase Postgres, install requirements.supabase.txt and set TICKET_STORAGE_BACKEND=supabase plus a private SUPABASE_DB_URL.
 
-## Tests and evaluation
-
-The default suite runs without Ollama or an embedding-model download:
+## Tests
 
 ```bash
 pytest -q
 ```
 
-The integration retrieval check needs a built Chroma index:
+The fast suite does not require live Supabase credentials, Ollama, or an embedding-model download. Hosted integration tests must be run against a dedicated staging project before production exposure.
 
-```bash
-pytest -m integration -q
-```
+## Important limitations
 
-Run the local-only synthetic KB smoke benchmark with:
-
-```bash
-python -m scripts.evaluate_retrieval --k 3
-```
-
-Run the real historical ticket evaluation with:
-
-```bash
-python -m scripts.evaluate_real_helpdesk --k 3 --output build/real-data-evaluation.json
-```
-
-The real-data evaluation uses a pinned, attributed mirror of Mendeley Help Desk Tickets v3 under CC BY 4.0. It measures historical-case retrieval and metadata proxies, not generated-answer correctness or tool-selection reliability. See [evaluation methodology](docs/evaluation.md) and [recorded results](docs/real-data-results-2026-12-26.md).
-
-## Lock updates
-
-`requirements.txt` and `requirements-eval.txt` are hash-checked Python 3.11 locks generated from their corresponding `.in` files. Update them with:
-
-```bash
-uv pip compile --generate-hashes --python-version 3.11 --universal --output-file requirements.txt requirements.in
-uv pip compile --generate-hashes --python-version 3.11 --universal --torch-backend cpu --emit-index-url --output-file requirements-eval.txt requirements-eval.in
-```
-
-## Repository layout
-
-```text
-benchmarks/              Source-labeled retrieval benchmark queries
-kb/                      Synthetic helpdesk policy and troubleshooting articles
-scripts/                 Synthetic and real-data retrieval evaluation commands
-src/                     SQLite/Firestore persistence, ingestion, retrieval, model provider, MCP server, and graph
-tests/                   Unit, model-free workflow, retrieval, and optional LLM tests
-docs/                    Evaluation, deployment, and production-readiness documentation
-.github/workflows/       Fast tests and real-data retrieval evaluation
-```
-
-## Safety and scope
-
-This is not production-ready. See [production-readiness gaps](docs/production-readiness.md). Do not expose it as a shared service until the remaining controls are implemented and validated.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+- Supabase Auth user validation currently calls the Auth user endpoint for each request; this is intentionally conservative and adds a network round trip. A future optimization can validate asymmetric JWTs locally against Supabase JWKS with key-rotation tests.
+- PostgreSQL connection-per-operation is suitable for a small pilot; use Supabase's session pooler and tune connection limits for hosted workloads.
+- The MCP subprocess lifecycle, model-provider quotas, Chroma cold-start memory, load, backups/restore, and deployment-specific rate limiting still need validation.
+- There is no frontend or Vercel deployment yet.
+- No secrets are stored in this repository.
