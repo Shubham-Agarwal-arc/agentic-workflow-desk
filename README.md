@@ -117,6 +117,8 @@ python -m scripts.evaluate_real_helpdesk --k 3 --output build/real-data-evaluati
 
 This downloads two source CSVs on demand from a [pinned mirror commit](https://huggingface.co/datasets/tasksource/help-desk-tickets/commit/bedf7676d8611877f7c401462abe467a9c33bc67) of [Mohammad Abdellatif's Mendeley Help Desk Tickets v3](https://doi.org/10.17632/btm76zndnt.3), under CC BY 4.0. The real-data workflow keeps source files out of Git and uploads only aggregate metrics. It reports Recall@3 (fraction of matching historical cases returned), Hit@3 (whether any matching case appears), MRR@3, nearest-case priority/type/resolution accuracy, majority-label baselines, warm retrieval latency, and the rate of held-out cases with no matching historical outcome pair. These labels are retrieval proxies; they do not grade generated answers.
 
+The [2026-12-26 recorded run](docs/real-data-results-2026-12-26.md) reports its exact split, scores, and limitations.
+
 The optional real-model evaluation needs Ollama and the configured model:
 
 ```bash
