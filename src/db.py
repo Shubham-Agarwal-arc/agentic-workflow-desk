@@ -7,6 +7,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
+from dotenv import load_dotenv
+
+load_dotenv()
+
 DB_PATH = Path(os.getenv("TICKET_DB_PATH", "data/helpdesk.db"))
 VALID_PRIORITIES = {"low", "medium", "high"}
 
