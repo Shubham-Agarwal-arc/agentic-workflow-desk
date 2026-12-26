@@ -110,12 +110,14 @@ async def readiness(_: StarletteRequest) -> JSONResponse:
         try:
             probe_chat_model()
         except Exception as error:
-            return "model", type(error).__name__
+            detail = f"HTTP {error.code}" if isinstance(error, HTTPError) else type(error).__name__
+            return "model", detail
         try:
             from src import db
             db.check_connection()
         except Exception as error:
-            return "database", type(error).__name__
+            detail = f"HTTP {error.code}" if isinstance(error, HTTPError) else type(error).__name__
+            return "database", detail
         return "ready", None
 
     try:
