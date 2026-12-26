@@ -18,8 +18,8 @@ Official references:
 | Web UI | Vercel Hobby | The repo does not yet contain a frontend app or connected Vercel project. |
 | Authentication | Firebase Authentication, Google sign-in, Spark plan | Google/social sign-in is within the Spark free usage tier (currently 3,000 DAUs for most providers). Generic SAML/OIDC providers have a much smaller Spark limit (2 DAUs); do not select generic OIDC if the goal is a free pilot. |
 | Python API | Cloud Run, request-based billing | Scales to zero; CPU, memory, requests and egress are quota-limited. Billing account is required. |
-| Tickets | Firestore after an application migration | Free quotas apply; current SQLite implementation is local and ephemeral on Cloud Run. |
-| Knowledge retrieval | Rebuild a small, immutable Chroma index from versioned KB files at startup for a pilot | Cloud Run local filesystem is not durable. Persistent or managed vector storage is a later cost/architecture decision. |
+| Tickets | Firestore optional repository (`TICKET_STORAGE_BACKEND=firestore`) | Adapter and emulator tests exist; staging IAM, indexes, backups and quota behavior still need validation. |
+| Knowledge retrieval | Rebuild Chroma from versioned `kb/*.md` files on cold start | The local index is ephemeral by design; measure rebuild time/memory and keep the KB small. |
 | Model inference | Keep Ollama local during development, or use a separately reviewed no-cost inference option | Cloud Run cannot reach the developer's localhost. Do not expose Ollama directly to the public internet. A secure tunnel still depends on the developer machine being online and adds operational risk. |
 
 Firebase Authentication with Google sign-in is the proposed managed identity option because the Spark no-cost limit for most sign-in providers is substantially more generous than the generic OIDC/SAML provider limit. Firebase ID tokens are JWTs; the API must independently validate signature, issuer, audience (Firebase project ID), expiry, subject, and authorization claims. See the Firebase documentation for the current limits and token verification contract.
@@ -56,17 +56,17 @@ The Cloud Run free tier includes request, CPU and memory allowances. The free ou
 
 The current Python service is not a stateless Cloud Run application:
 
-- `src.db` uses SQLite on the local filesystem. Cloud Run's writable filesystem is ephemeral; tickets can disappear when an instance is replaced.
-- ChromaDB uses a local index path. That index is not a durable shared store and may need rebuilding after a cold start.
-- The graph uses `ChatOllama`. The default `localhost` / `host.docker.internal` endpoints do not refer to the developer's laptop from Cloud Run.
+- SQLite remains the default for local development. An optional Firestore backend is implemented, but it must be configured with the dedicated project, runtime service identity, IAM and index before Cloud Run use.
+- ChromaDB uses a local ephemeral index. The application now fingerprints and rebuilds it from versioned KB Markdown on cold start; image size, embedding download, cold-start duration and memory still need measurement.
+- Ollama remains the local default. A provider abstraction supports OpenAI-compatible HTTPS inference, but the hosted endpoint, model, key, pricing and data-use terms are not configured.
 - The container installs the full retrieval/embedding stack. Its image size and startup memory have not been measured against the proposed 1 GiB pilot setting.
 - MCP stdio subprocess creation and cleanup have not been load-tested in Cloud Run's request lifecycle.
-- The API currently checks Ollama and SQLite in `/readyz`; it has not been adapted to Firestore or a remote model provider.
+- `/readyz` now checks the selected inference provider and selected Firestore/SQLite storage backend.
 
 Do not deploy the current container and call it production-ready. The next engineering tasks are:
-1. Add a Firestore ticket/audit repository adapter and model-free contract tests; keep SQLite for local development.
-2. Make the vector index reproducible from versioned KB files and initialize it safely on cold start, or choose a genuinely free durable vector service after checking current quotas.
-3. Add a model-provider interface. Keep Ollama for local use; configure a remote provider only after reviewing its no-cost quota, data-use policy, and network costs.
+1. Run the Firestore Emulator integration workflow, then validate the adapter, indexes, IAM, backups and restore against a dedicated staging project.
+2. Measure the implemented versioned-KB Chroma cold-start rebuild, embedding model download, image size and peak memory; only replace Chroma if these measurements exceed the pilot limits.
+3. Select a tool-calling OpenAI-compatible provider only after reviewing its no-cost quota, data-use policy, latency and network costs; keep its key in a server-side secret store.
 4. Measure image size, cold-start time, peak memory, and MCP subprocess cleanup in a Cloud Run staging project.
 5. Add Firebase token verification tests using representative Firebase claims and real staging keys; test custom group claims and revocation/expiry behavior.
 6. Add an authenticated end-to-end smoke test from a Vercel preview to the Cloud Run API.

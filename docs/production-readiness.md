@@ -14,7 +14,7 @@
 
 - **Budget-first backend:** Google Cloud Run request-based billing, scale-to-zero, maximum one instance, and small CPU/memory limits. A billing account is required; free-tier overages can be billed. Do not deploy until an applicable spend cap is verified.
 - **Managed identity recommendation:** Firebase Authentication with Google sign-in on Spark; do not use generic OIDC/SAML providers on Spark for a larger free pilot because their free daily-active-user allowance is much smaller. The API still needs Firebase JWT verification and trusted custom group claims.
-- **State migration:** SQLite and local Chroma are not durable on Cloud Run. Firestore adapter and reproducible cold-start vector index are prerequisites for a pilot.
+- **State migration:** an optional Firestore ticket/audit adapter and reproducible cold-start Chroma rebuild from versioned KB files are implemented. They still require emulator/staging validation, correct IAM/index configuration, and cold-start/memory measurement before a pilot.
 - See [zero-cost deployment plan](zero-cost-deployment.md) for cost controls, quotas, and blockers.
 
 ## Selected hosting and identity direction
@@ -29,12 +29,22 @@ See [Vercel deployment architecture](vercel-deployment.md) for trust boundaries 
 ## Remaining launch blockers
 
 1. Select and provision the managed OIDC tenant; test authorization-code flow with PKCE, API audience, issuer/JWKS rotation, group mapping, session expiry, logout/revocation policy, and provider outage behavior.
-2. Provision the Vercel frontend project and separate backend container service. Configure TLS, private service-to-service access, distributed per-subject/per-IP rate limits, connection limits, request timeouts, and network ACLs.
+2. Provision the Vercel frontend project and Cloud Run backend service only after the billing/spend-cap gate is verified. Configure TLS, private inference access, distributed per-subject/per-IP rate limits, connection limits, request timeouts, and network ACLs.
 3. Replace SQLite with managed transactional storage before multi-instance deployment; implement migrations, encrypted backups, restore drills, retention, and access controls.
 4. Send audit events to a durable tamper-evident sink with retention, access review, and alerting. SQLite audit rows are mutable.
 5. Load-test MCP process/session creation, cancellation, and shutdown; prove no orphaned subprocesses or leaked pipes remain.
-6. Pin and evaluate the model, secure vector-store persistence, run prompt-injection and answer-grounding evaluations, and establish capacity limits.
+6. Select and pin a private tool-calling inference provider, measure cold-start embedding downloads and memory, run prompt-injection and answer-grounding evaluations, and establish capacity limits.
 7. Add structured redacted logs, metrics, tracing, dashboards, alerts, incident response, vulnerability scanning, SBOMs, and dependency update policy.
 8. Build, scan, deploy, and smoke-test in the selected environment, including failover, backup/restore, restart, load, and rollback.
 
 Do not call the project production-ready or expose it as a shared service until these deployment-specific blockers have owners and validation evidence.
+
+
+## Additional implementation completed
+
+- Optional Firestore repository with transactional numeric ID allocation, user-scoped queries, and application audit events.
+- Firestore Emulator integration tests and a CI workflow; production IAM and billing remain unverified.
+- Firestore client rules deny all direct browser/mobile reads and writes; server access uses Google Cloud IAM.
+- Chroma index fingerprinting and rebuild from the versioned Markdown KB after a cold start.
+- Inference provider interface for local Ollama and optional OpenAI-compatible HTTPS endpoints.
+- Firebase ID-token claim compatibility test using representative RS256 claims and the Firebase issuer/audience format.

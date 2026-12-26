@@ -25,7 +25,7 @@ flowchart TD
 - Policy and troubleshooting answers use retrieved Markdown knowledge-base passages.
 - The HTTP route verifies an OIDC bearer JWT and an allowed group before binding the verified subject to ticket operations.
 - The graph blocks unrequested ticket operations and overwrites model-supplied ticket owners with the authenticated subject. HTTP graphs disable in-memory conversation checkpointing and use a bounded per-subject graph cache.
-- Ticket inputs are bounded and validated; ticket operations append local SQLite audit events.
+- Ticket inputs are bounded and validated; SQLite remains the local default, with an optional Firestore ticket/audit backend for a Cloud Run pilot.
 - Model-free end-to-end tests cover source context, ticket creation and retrieval, and blocking a tool call prompted only by retrieved text.
 - CI runs the real-ticket retrieval evaluation; it does not grade generated answers or prove tool-selection reliability.
 
