@@ -1,0 +1,7 @@
+--index-url https://download.pytorch.org/whl/cpu
+--extra-index-url https://pypi.org/simple
+
+langchain-chroma>=0.2.2
+langchain-huggingface>=0.1.2
+sentence-transformers>=3.3.1
+python-dotenv>=1.0.1

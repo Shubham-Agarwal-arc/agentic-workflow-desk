@@ -1,0 +1,2 @@
+# Optional dependency for remote OpenAI-compatible inference providers.
+langchain-openai>=0.3,<2

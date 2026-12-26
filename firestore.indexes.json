@@ -1,0 +1,13 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "helpdesk_tickets",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "user", "order": "ASCENDING" },
+        { "fieldPath": "id", "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

@@ -1,0 +1,102 @@
+[
+  {
+    "id": "password-lock-duration",
+    "query": "After too many incorrect sign-in attempts, how long does an account stay locked?",
+    "relevant_sources": ["password_reset.md"]
+  },
+  {
+    "id": "password-minimum-length",
+    "query": "What is the minimum number of characters required for a new password?",
+    "relevant_sources": ["password_reset.md"]
+  },
+  {
+    "id": "password-self-service",
+    "query": "Where can an employee change a forgotten password without contacting IT?",
+    "relevant_sources": ["password_reset.md"]
+  },
+  {
+    "id": "vpn-client",
+    "query": "Which VPN application should staff use on a company-managed notebook?",
+    "relevant_sources": ["vpn_setup.md"]
+  },
+  {
+    "id": "vpn-mfa-gateway",
+    "query": "When connecting remotely, what authentication step and gateway should I select?",
+    "relevant_sources": ["vpn_setup.md"]
+  },
+  {
+    "id": "vpn-troubleshoot",
+    "query": "My corporate VPN will not connect. What basic checks should I perform before opening a ticket?",
+    "relevant_sources": ["vpn_setup.md"]
+  },
+  {
+    "id": "access-request-fields",
+    "query": "What information should I include when asking for access to an application?",
+    "relevant_sources": ["access_request.md"]
+  },
+  {
+    "id": "access-least-privilege",
+    "query": "Can I use a coworker's login temporarily, or should I request only the permissions I need?",
+    "relevant_sources": ["access_request.md"]
+  },
+  {
+    "id": "email-quota-check",
+    "query": "Email sending has stopped because my mailbox is full. What should I check and clean up?",
+    "relevant_sources": ["email_quota.md"]
+  },
+  {
+    "id": "email-retention",
+    "query": "Is it acceptable to delete company records to get below the mailbox storage limit?",
+    "relevant_sources": ["email_quota.md"]
+  },
+  {
+    "id": "laptop-replacement",
+    "query": "How do I request a replacement computer because my current work laptop is damaged?",
+    "relevant_sources": ["laptop_request.md"]
+  },
+  {
+    "id": "laptop-procurement-approval",
+    "query": "Does getting a new device require a manager to approve the purchase?",
+    "relevant_sources": ["laptop_request.md"]
+  },
+  {
+    "id": "software-approved-catalog",
+    "query": "Where am I allowed to download and install applications for work?",
+    "relevant_sources": ["software_install.md"]
+  },
+  {
+    "id": "software-install-failure",
+    "query": "An approved application installer failed. Which diagnostic details should I collect?",
+    "relevant_sources": ["software_install.md"]
+  },
+  {
+    "id": "software-security",
+    "query": "Can I bypass endpoint protection or get an installer from an unofficial mirror?",
+    "relevant_sources": ["software_install.md"]
+  },
+  {
+    "id": "priority-business-blocker",
+    "query": "A service outage is preventing an important business process for several employees. Which ticket priority fits?",
+    "relevant_sources": ["ticket_priorities.md"]
+  },
+  {
+    "id": "priority-individual-workaround",
+    "query": "One employee has a normal issue but can continue working with a workaround. Is this medium or high?",
+    "relevant_sources": ["ticket_priorities.md"]
+  },
+  {
+    "id": "priority-routine-request",
+    "query": "How should a routine low-impact informational request be classified?",
+    "relevant_sources": ["ticket_priorities.md"]
+  },
+  {
+    "id": "wifi-corporate-network",
+    "query": "My laptop cannot join the office wireless network. What should I verify first?",
+    "relevant_sources": ["wifi_issues.md"]
+  },
+  {
+    "id": "wifi-outage-check",
+    "query": "If multiple websites are unavailable while office Wi-Fi is failing, what should I investigate?",
+    "relevant_sources": ["wifi_issues.md"]
+  }
+]

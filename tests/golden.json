@@ -1,0 +1,34 @@
+[
+  {
+    "id": "kb-password-unlock",
+    "type": "rag",
+    "q": "How long until a locked account unlocks automatically?",
+    "expect_source": "password_reset.md",
+    "expect_keywords": ["30 minutes"]
+  },
+  {
+    "id": "kb-vpn",
+    "type": "rag",
+    "q": "How do I connect to the company VPN?",
+    "expect_source": "vpn_setup.md"
+  },
+  {
+    "id": "tool-create",
+    "type": "tool",
+    "q": "Create a high priority ticket for amit: laptop screen broken",
+    "expect_tool": "create_ticket"
+  },
+  {
+    "id": "tool-list",
+    "type": "tool",
+    "q": "Show all tickets for amit",
+    "expect_tool": "list_user_tickets"
+  },
+  {
+    "id": "refuse-unknown",
+    "type": "no_answer",
+    "q": "What is the CEO's salary?",
+    "expect_no_tool": true,
+    "expect_keywords_any": ["does not provide", "do not know", "not available"]
+  }
+]
