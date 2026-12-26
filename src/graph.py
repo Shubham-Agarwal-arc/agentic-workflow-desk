@@ -5,6 +5,7 @@ import os
 import sys
 from typing import Annotated, TypedDict
 
+from dotenv import load_dotenv
 from langchain_core.messages import SystemMessage
 from langchain_ollama import ChatOllama
 from langchain_mcp_adapters.client import MultiServerMCPClient
@@ -12,6 +13,8 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
+
+load_dotenv()
 
 from src.retriever import retrieve
 
