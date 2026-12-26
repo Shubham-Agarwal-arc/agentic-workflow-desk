@@ -104,6 +104,23 @@ async def health(_: StarletteRequest) -> JSONResponse:
     return JSONResponse({"status": "ok"})
 
 
+def _readiness_error_detail(error: Exception) -> str:
+    if not isinstance(error, HTTPError):
+        return type(error).__name__
+    detail = f"HTTP {error.code}"
+    try:
+        payload = json.loads(error.read(2048))
+        api_error = payload.get("error", {}) if isinstance(payload, dict) else {}
+        message = api_error.get("message") if isinstance(api_error, dict) else None
+        if isinstance(message, str):
+            message = " ".join(message.split())[:160]
+            if message:
+                return f"{detail}: {message}"
+    except (OSError, ValueError, json.JSONDecodeError):
+        pass
+    return detail
+
+
 async def readiness(_: StarletteRequest) -> JSONResponse:
     def probe() -> tuple[str, str | None]:
         from src.model_provider import probe_chat_model
