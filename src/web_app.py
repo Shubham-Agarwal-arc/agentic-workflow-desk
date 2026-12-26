@@ -104,17 +104,26 @@ async def health(_: StarletteRequest) -> JSONResponse:
     return JSONResponse({"status": "ok"})
 
 
-def _dependency_probe() -> None:
-    from src import db
-    from src.model_provider import probe_chat_model
-    probe_chat_model()
-    db.check_connection()
-
-
 async def readiness(_: StarletteRequest) -> JSONResponse:
+    def probe() -> tuple[str, str | None]:
+        from src.model_provider import probe_chat_model
+        try:
+            probe_chat_model()
+        except Exception as error:
+            return "model", type(error).__name__
+        try:
+            from src import db
+            db.check_connection()
+        except Exception as error:
+            return "database", type(error).__name__
+        return "ready", None
+
     try:
-        await asyncio.wait_for(asyncio.to_thread(_dependency_probe), timeout=8)
-    except Exception:
+        status, error_type = await asyncio.wait_for(asyncio.to_thread(probe), timeout=8)
+    except Exception as error:
+        status, error_type = "timeout", type(error).__name__
+    if status != "ready":
+        print(f"Readiness probe failed: {status} ({error_type})", flush=True)
         return JSONResponse({"status": "not_ready"}, status_code=503)
     return JSONResponse({"status": "ready"})
 
