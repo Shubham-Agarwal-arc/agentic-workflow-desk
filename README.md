@@ -28,6 +28,7 @@ flowchart TD
 - Ticket inputs are bounded and validated; ticket operations append local SQLite audit events.
 - Model-free end-to-end tests cover source context, ticket creation and retrieval, and blocking a tool call prompted only by retrieved text.
 - An embedding-backed 20-query retrieval smoke benchmark reports Recall@k and MRR@k.
+- A separate real-data evaluation downloads a pinned, attributed mirror of Mendeley Help Desk Tickets v3 and measures retrieval over a chronological holdout of historical cases.
 
 ## Prototype limits
 
@@ -35,6 +36,7 @@ flowchart TD
 - Retrieved content and model output still require review; the gate does not prove full prompt-injection resistance.
 - SQLite audit events use the username or ticket ID supplied to the tool, not a verified identity.
 - The benchmark is a small synthetic set derived from the same eight KB articles. It does not establish answer correctness or production retrieval quality.
+- The real-data evaluation uses a curated subset of masked historical tickets and weak relevance labels from issue type and recorded resolution. It does not establish generated-answer correctness, groundedness, or broad production quality.
 - The optional Ollama evaluation remains model-dependent and needs a reviewed baseline.
 - This project has no production identity, approvals, retention controls, monitoring, or service-level guarantees.
 
@@ -101,11 +103,19 @@ The integration retrieval check needs a built Chroma index:
 pytest -m integration -q
 ```
 
-The source-labeled retrieval benchmark needs the index:
+The synthetic source-labeled retrieval smoke benchmark needs the index:
 
 ```bash
 python -m scripts.evaluate_retrieval --k 3
 ```
+
+Run the real historical ticket evaluation with:
+
+```bash
+python -m scripts.evaluate_real_helpdesk --k 3 --output build/real-data-evaluation.json
+```
+
+This downloads two source CSVs on demand from a [pinned mirror commit](https://huggingface.co/datasets/tasksource/help-desk-tickets/commit/bedf7676d8611877f7c401462abe467a9c33bc67) of [Mohammad Abdellatif's Mendeley Help Desk Tickets v3](https://doi.org/10.17632/btm76zndnt.3), under CC BY 4.0. The real-data workflow keeps source files out of Git and uploads only aggregate metrics. It reports Recall@3/MRR@3 for same issue type and resolution, nearest-case priority/type/resolution accuracy, warm retrieval latency, and the rate of held-out cases with no matching historical outcome pair. These labels are retrieval proxies; they do not grade generated answers.
 
 The optional real-model evaluation needs Ollama and the configured model:
 
@@ -129,11 +139,11 @@ uv pip compile --generate-hashes --python-version 3.11 --universal --torch-backe
 ```text
 benchmarks/              Source-labeled retrieval benchmark queries
 kb/                      Synthetic helpdesk policy and troubleshooting articles
-scripts/                 Retrieval evaluation command
+scripts/                 Synthetic and real-data retrieval evaluation commands
 src/                     SQLite persistence, ingestion, retrieval, MCP server, and graph
 tests/                   Unit, model-free workflow, retrieval, and optional LLM tests
 docs/                    Evaluation methods and limitations
-.github/workflows/       Fast tests and retrieval evaluation
+.github/workflows/       Fast tests, synthetic retrieval, and real-data evaluation
 ```
 
 ## Safety and scope
@@ -143,3 +153,4 @@ This is a learning/demo project, not a production helpdesk. Do not put real empl
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
