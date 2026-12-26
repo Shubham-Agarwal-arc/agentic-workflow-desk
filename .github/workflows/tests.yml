@@ -20,4 +20,4 @@ jobs:
           python -m pip install --upgrade pip
           pip install --require-hashes -r requirements.txt
       - name: Run fast test suite
-        run: pytest -q
+        run: pytest -q -m "not llm and not integration and not firestore_integration"

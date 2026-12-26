@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // The application uses the server-side Admin/Google Cloud SDK only.
+    // No browser or mobile client may read or write ticket records directly.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

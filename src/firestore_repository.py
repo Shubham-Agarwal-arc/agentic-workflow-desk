@@ -72,7 +72,7 @@ class FirestoreTicketRepository:
 
         @firestore.transactional
         def allocate_and_write(txn):
-            counter = txn.get(counter_ref)
+            counter = next(iter(txn.get(counter_ref)))
             current = counter.get("value", 0) if counter.exists else 0
             ticket_id = int(current) + 1
             ticket = {
