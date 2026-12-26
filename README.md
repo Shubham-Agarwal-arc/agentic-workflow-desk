@@ -25,7 +25,8 @@ flowchart TD
 - Ticket creation, lookup, and per-user listing through MCP tools.
 - SQLite persistence for tickets; generated database and vector index are local-only.
 - Fast unit tests plus optional integration and LLM evaluation tests.
-- GitHub Actions workflow for the fast test suite.
+- A 20-query, source-labeled retrieval benchmark reporting Recall@k and MRR@k.
+- GitHub Actions workflows for the fast suite and embedding-backed retrieval benchmark.
 
 ## Requirements
 
@@ -85,7 +86,7 @@ Try:
 
 Type `exit` to stop.
 
-## Tests
+## Tests and evaluation
 
 Fast tests (no Ollama or embedding-model download required):
 
@@ -99,27 +100,37 @@ Optional integration tests (build the local Chroma index first):
 pytest -m integration -q
 ```
 
+Run the source-labeled retrieval benchmark after building the index:
+
+```bash
+python -m scripts.evaluate_retrieval --k 3
+```
+
+This reports Recall@3, MRR@3, and per-query source ranks over the 20-query benchmark in `benchmarks/retrieval_golden.json`. The benchmark is a small smoke test curated from the project's synthetic KB, not an independent production evaluation. See [docs/evaluation.md](docs/evaluation.md) for metric definitions and limitations.
+
 Optional LLM evaluation tests (requires Ollama, the configured model, and an indexed KB):
 
 ```bash
 pytest -m llm -q
 ```
 
-The LLM tests are deliberately excluded from the default run because model output and tool selection can vary. See [docs/evaluation.md](docs/evaluation.md).
+The LLM tests are deliberately excluded from the default run because model output and tool selection can vary.
 
 ## Repository layout
 
 ```text
-kb/                    Helpdesk policy and troubleshooting articles
-src/db.py              SQLite ticket persistence
-src/ingest.py          Markdown chunking and ChromaDB indexing
-src/retriever.py       Similarity search
-src/mcp_server.py      MCP tools backed by SQLite
-src/graph.py           LangGraph agent and MCP client
-src/main.py            Interactive CLI
-tests/                 Unit, retrieval, and optional agent evaluation tests
-docs/                  Architecture and evaluation notes
-.github/workflows/     Continuous integration
+benchmarks/              Source-labeled retrieval benchmark queries
+kb/                      Helpdesk policy and troubleshooting articles
+scripts/                 Retrieval evaluation command
+src/db.py                SQLite ticket persistence
+src/ingest.py            Markdown chunking and ChromaDB indexing
+src/retriever.py         Similarity search
+src/mcp_server.py        MCP tools backed by SQLite
+src/graph.py             LangGraph agent and MCP client
+src/main.py              Interactive CLI
+tests/                   Unit, retrieval, and optional agent evaluation tests
+docs/                    Architecture and evaluation notes
+.github/workflows/       CI and retrieval evaluation
 ```
 
 ## Safety and scope
