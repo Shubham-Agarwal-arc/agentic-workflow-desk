@@ -67,3 +67,13 @@ def test_body_limit_before_full_buffering():
             yield b"x"*5000
             yield b"y"*5000
     with pytest.raises(OverflowError): asyncio.run(web_app._read_limited_body(FakeRequest()))
+
+def test_frontend_origin_allowlist_rejects_wildcard(monkeypatch):
+    monkeypatch.setenv("FRONTEND_ORIGINS", "*")
+    with pytest.raises(RuntimeError, match="explicit origins"):
+        web_app._allowed_origins()
+
+
+def test_frontend_origin_allowlist_accepts_exact_https_origin(monkeypatch):
+    monkeypatch.setenv("FRONTEND_ORIGINS", "https://desk.example.com")
+    assert web_app._allowed_origins() == ["https://desk.example.com"]
