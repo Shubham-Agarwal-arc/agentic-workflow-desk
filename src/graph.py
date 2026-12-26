@@ -136,7 +136,8 @@ def create_helpdesk_graph(
         )
         return {"messages": [response]}
 
-\n    def bind_ticket_identity(state: HelpdeskState):
+
+    def bind_ticket_identity(state: HelpdeskState):
         identity = state.get("user_id")
         if not identity:
             raise RuntimeError("Authenticated caller identity is required for ticket tools.")
@@ -178,12 +179,12 @@ def create_helpdesk_graph(
     graph.add_node("retrieve", retrieve_node)
     graph.add_node("agent", agent_node)
     graph.add_node("tools", tool_node)
-    graph.add_node("bind_identity", bind_ticket_identity)\n    graph.add_node("bind_identity", bind_ticket_identity)
+    graph.add_node("bind_identity", bind_ticket_identity)
     graph.add_node("deny_tools", deny_tools_node)
     graph.add_edge(START, "retrieve")
     graph.add_edge("retrieve", "agent")
     graph.add_conditional_edges("agent", route_after_agent)
-    graph.add_edge("bind_identity", "tools")\n    graph.add_edge("bind_identity", "tools")
+    graph.add_edge("bind_identity", "tools")
     graph.add_edge("tools", "agent")
     graph.add_edge("deny_tools", END)
     return graph.compile(checkpointer=MemorySaver())
@@ -211,3 +212,27 @@ async def build_graph(user_id: str | None = None):
     from src.retriever import retrieve
 
     return create_helpdesk_graph(llm, tools, retrieve, user_id=user_id)
+
+
+
+_service_graphs = {}
+_service_graphs_lock = asyncio.Lock()
+
+
+async def get_service_graph(user_id: str):
+    """Reuse a graph for an authenticated subject within this process."""
+    if not isinstance(user_id, str) or not user_id.strip():
+        raise RuntimeError("Authenticated caller identity is required.")
+    subject = user_id.strip()
+    async with _service_graphs_lock:
+        graph = _service_graphs.get(subject)
+        if graph is None:
+            graph = await build_graph(user_id=subject)
+            _service_graphs[subject] = graph
+        return graph
+
+
+async def close_service_graphs():
+    """Clear cached graph references during application shutdown."""
+    async with _service_graphs_lock:
+        _service_graphs.clear()

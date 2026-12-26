@@ -2,7 +2,7 @@
 
 An educational IT-helpdesk prototype combining **LangGraph**, **MCP**, **RAG with ChromaDB**, a local **Ollama** model, and deterministic tests.
 
-> Status: working prototype. The model-free tests verify graph routing, source-context delivery, ticket persistence, and a tool-action gate. Real-model quality and production security are not established.
+> Status: OIDC-protected service prototype. Authentication tests use mocked JWKS keys and no real identity provider or deployment has been validated. Do not expose this as a shared production service.
 
 ## Architecture
 
@@ -23,8 +23,8 @@ flowchart TD
 ## Implemented
 
 - Policy and troubleshooting answers use retrieved Markdown knowledge-base passages.
-- Ticket creation, lookup, and per-user listing use MCP tools backed by SQLite; ticket tools fail closed unless a trusted process launcher sets `HELPDESK_USER`.
-- The graph records the user's original request and blocks ticket tool calls unless that request explicitly asks for the action.
+- The HTTP route verifies an OIDC bearer JWT and an allowed group before binding the verified subject to ticket operations.
+- The graph blocks unrequested ticket operations and overwrites the model-supplied ticket owner with its graph-bound subject.
 - Ticket inputs are bounded and validated; ticket operations append local SQLite audit events.
 - Model-free end-to-end tests cover source context, ticket creation and retrieval, and blocking a tool call prompted only by retrieved text.
 - A local-only embedding-backed 20-query synthetic smoke benchmark remains available for quick checks; CI uses the real-ticket evaluation instead.
@@ -40,6 +40,10 @@ flowchart TD
 - The optional Ollama evaluation remains model-dependent and needs a reviewed baseline.
 - This repository is not production-ready yet: it has no multi-user authentication provider, no tamper-evident audit sink, no backup/retention policy, and no deployed service monitoring.
 - This project has no production identity, approvals, retention controls, monitoring, or service-level guarantees.
+
+## HTTP service prototype
+
+See [deployment instructions](docs/deployment.md). The Dockerfile is provider-neutral scaffolding. Configure OIDC, allowed groups/hosts, Ollama connectivity, and persistent `/app/data`. Run one worker and configure gateway-level rate limiting. No target deployment has been validated.
 
 ## Requirements
 
@@ -151,7 +155,7 @@ docs/                    Evaluation methods and limitations
 
 ## Safety and scope
 
-This is a hardened local prototype, not a production helpdesk. See [production-readiness gaps](docs/production-readiness.md). Do not put real employee data, credentials, secrets, or confidential company policies into the repository. The tool-action gate is not a replacement for authentication or authorization. Add verified identity, per-user access controls, approval gates, audit retention, and operational monitoring before real deployment.
+This is an OIDC-protected service prototype, not production-ready. See [production-readiness gaps](docs/production-readiness.md). Mock-key tests do not prove provider integration. SQLite audit rows are not tamper-evident; graph caching is process-local; rate limiting is external. Do not expose it as a shared service until remaining controls are validated.
 
 ## License
 
