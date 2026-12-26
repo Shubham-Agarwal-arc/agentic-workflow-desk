@@ -54,3 +54,32 @@ def test_body_limit_before_full_buffering():
         headers={}
         async def stream(self): yield b"x"*5000; yield b"y"*5000
     with pytest.raises(OverflowError): asyncio.run(web_app._read_limited_body(FakeRequest()))
+
+
+
+def test_firebase_id_token_claim_contract(auth_setup, monkeypatch):
+    project_id = "agentic-workflow-desk-firebase"
+    issuer = f"https://securetoken.google.com/{project_id}"
+    monkeypatch.setenv("OIDC_ISSUER", issuer)
+    monkeypatch.setenv("OIDC_AUDIENCE", project_id)
+    monkeypatch.setenv(
+        "OIDC_JWKS_URL",
+        "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com",
+    )
+    now = int(time.time())
+    encoded = jwt.encode(
+        {
+            "iss": issuer,
+            "aud": project_id,
+            "sub": "firebase-uid-123",
+            "iat": now,
+            "exp": now + 300,
+            "groups": ["helpdesk-users"],
+        },
+        auth_setup,
+        algorithm="RS256",
+    )
+    assert web_app._verified_identity(request_for(encoded)) == (
+        "firebase-uid-123",
+        frozenset({"helpdesk-users"}),
+    )
