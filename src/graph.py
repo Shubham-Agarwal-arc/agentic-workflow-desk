@@ -133,7 +133,7 @@ def create_helpdesk_graph(
         )
         return {"messages": [response]}
 
-    def route_after_agent(state: HelpdeskState):
+    def bind_ticket_identity(state: HelpdeskState):\n        if not state.get("user_id"):\n            raise RuntimeError("Authenticated caller identity is required for ticket tools.")\n        message = state["messages"][-1]\n        calls = []\n        for call in getattr(message, "tool_calls", []):\n            bound = dict(call)\n            bound["args"] = {**(call.get("args") or {}), "user": state["user_id"]}\n            calls.append(bound)\n        return {"messages": [message.model_copy(update={"tool_calls": calls})]}\n\n    def route_after_agent(state: HelpdeskState):
         calls = getattr(state["messages"][-1], "tool_calls", [])
         if not calls:
             return END
@@ -141,7 +141,7 @@ def create_helpdesk_graph(
             _tool_call_is_authorized(state.get("user_request", ""), call)
             for call in calls
         ):
-            return "tools"
+            return "bind_identity"
         return "deny_tools"
 
     def deny_tools_node(state: HelpdeskState):
@@ -162,17 +162,17 @@ def create_helpdesk_graph(
     graph = StateGraph(HelpdeskState)
     graph.add_node("retrieve", retrieve_node)
     graph.add_node("agent", agent_node)
-    graph.add_node("tools", tool_node)
+    graph.add_node("tools", tool_node)\n    graph.add_node("bind_identity", bind_ticket_identity)
     graph.add_node("deny_tools", deny_tools_node)
     graph.add_edge(START, "retrieve")
     graph.add_edge("retrieve", "agent")
     graph.add_conditional_edges("agent", route_after_agent)
-    graph.add_edge("tools", "agent")
+    graph.add_edge("bind_identity", "tools")\n    graph.add_edge("tools", "agent")
     graph.add_edge("deny_tools", END)
     return graph.compile(checkpointer=MemorySaver())
 
 
-async def build_graph():
+async def build_graph(user_id: str | None = None):
     """Build the async graph; retain its MCP client through graph execution."""
     if not os.getenv("HELPDESK_USER", "").strip():
         raise RuntimeError(
@@ -194,4 +194,4 @@ async def build_graph():
 
     from src.retriever import retrieve
 
-    return create_helpdesk_graph(llm, tools, retrieve)
+    return create_helpdesk_graph(llm, tools, retrieve, user_id=user_id)
