@@ -24,6 +24,7 @@ class HelpdeskState(TypedDict):
     messages: Annotated[list, add_messages]
     context: str
     user_request: str
+    user_id: str
 
 
 SYSTEM_PROMPT = """You are an enterprise IT helpdesk assistant.
@@ -91,6 +92,7 @@ def create_helpdesk_graph(
     llm,
     tools: list,
     retrieve_fn: Callable,
+    user_id: str | None = None,
 ):
     """Build a testable graph with injected model, tools, and retrieval."""
     tool_node = ToolNode(tools)
@@ -117,6 +119,7 @@ def create_helpdesk_graph(
         return {
             "context": context or "No relevant knowledge-base passages were found.",
             "user_request": query,
+            "user_id": user_id or "",
         }
 
     async def agent_node(state: HelpdeskState):
@@ -133,7 +136,19 @@ def create_helpdesk_graph(
         )
         return {"messages": [response]}
 
-    def bind_ticket_identity(state: HelpdeskState):\n        if not state.get("user_id"):\n            raise RuntimeError("Authenticated caller identity is required for ticket tools.")\n        message = state["messages"][-1]\n        calls = []\n        for call in getattr(message, "tool_calls", []):\n            bound = dict(call)\n            bound["args"] = {**(call.get("args") or {}), "user": state["user_id"]}\n            calls.append(bound)\n        return {"messages": [message.model_copy(update={"tool_calls": calls})]}\n\n    def route_after_agent(state: HelpdeskState):
+\n    def bind_ticket_identity(state: HelpdeskState):
+        identity = state.get("user_id")
+        if not identity:
+            raise RuntimeError("Authenticated caller identity is required for ticket tools.")
+        message = state["messages"][-1]
+        calls = []
+        for call in getattr(message, "tool_calls", []):
+            bound = dict(call)
+            bound["args"] = {**(call.get("args") or {}), "user": identity}
+            calls.append(bound)
+        return {"messages": [message.model_copy(update={"tool_calls": calls})]}
+
+    def route_after_agent(state: HelpdeskState):
         calls = getattr(state["messages"][-1], "tool_calls", [])
         if not calls:
             return END
@@ -162,22 +177,23 @@ def create_helpdesk_graph(
     graph = StateGraph(HelpdeskState)
     graph.add_node("retrieve", retrieve_node)
     graph.add_node("agent", agent_node)
-    graph.add_node("tools", tool_node)\n    graph.add_node("bind_identity", bind_ticket_identity)
+    graph.add_node("tools", tool_node)
+    graph.add_node("bind_identity", bind_ticket_identity)\n    graph.add_node("bind_identity", bind_ticket_identity)
     graph.add_node("deny_tools", deny_tools_node)
     graph.add_edge(START, "retrieve")
     graph.add_edge("retrieve", "agent")
     graph.add_conditional_edges("agent", route_after_agent)
-    graph.add_edge("bind_identity", "tools")\n    graph.add_edge("tools", "agent")
+    graph.add_edge("bind_identity", "tools")\n    graph.add_edge("bind_identity", "tools")
+    graph.add_edge("tools", "agent")
     graph.add_edge("deny_tools", END)
     return graph.compile(checkpointer=MemorySaver())
 
 
 async def build_graph(user_id: str | None = None):
     """Build the async graph; retain its MCP client through graph execution."""
-    if not os.getenv("HELPDESK_USER", "").strip():
-        raise RuntimeError(
-            "Ticket tools require HELPDESK_USER from a trusted identity source."
-        )
+    user_id = user_id or os.getenv("HELPDESK_USER", "").strip()
+    if not user_id:
+        raise RuntimeError("Authenticated caller identity is required.")
     client = MultiServerMCPClient(
         {
             "helpdesk": {
