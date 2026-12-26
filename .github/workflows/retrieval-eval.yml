@@ -1,0 +1,38 @@
+name: retrieval-evaluation
+
+on:
+  push:
+    branches: ["project/bootstrap"]
+    paths:
+      - "benchmarks/**"
+      - "scripts/**"
+      - "src/**"
+      - "kb/**"
+      - "requirements.txt"
+      - ".github/workflows/retrieval-eval.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  retrieval-benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Build the Chroma knowledge index
+        run: python -m src.ingest
+        env:
+          HF_HUB_DISABLE_TELEMETRY: "1"
+      - name: Measure Recall@3 and MRR@3
+        run: python -m scripts.evaluate_retrieval --k 3
+        env:
+          HF_HUB_DISABLE_TELEMETRY: "1"
