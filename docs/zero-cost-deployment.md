@@ -85,3 +85,31 @@ Vercel hosts only the frontend. The frontend must use a secure server-side sessi
 - Production readiness: **not achieved**.
 
 This document is a guarded rollout plan. It intentionally does not provide an automatic deploy command because the current app would lose local state and cannot reach its local Ollama dependency when deployed.
+
+
+## Firestore ticket repository implementation
+
+The application now has an optional Firestore ticket/audit repository behind
+`TICKET_STORAGE_BACKEND=firestore`. SQLite remains the default when the
+variable is unset or set to `sqlite`. Install the optional client dependency
+in a deployment image with:
+
+```bash
+pip install "google-cloud-firestore>=2.16,<3"
+```
+
+Configure Application Default Credentials and `GOOGLE_CLOUD_PROJECT`; do not
+place service-account JSON keys in the repository or frontend. The adapter
+preserves the existing numeric ticket ID contract and writes ticket creation
+and its audit event in one Firestore transaction. It also scopes lookups and
+lists to the exact authenticated subject passed by the existing MCP boundary.
+
+**Pilot limitation:** numeric IDs use one transactional counter document. This
+is intentionally simple for a low-volume pilot but serializes ticket creation;
+replace it with opaque IDs or sharded allocation before meaningful scale.
+Firestore audit documents are append-oriented at the application layer, not a
+tamper-proof audit archive. Configure restrictive IAM, retention/export, and
+backups separately. The Firestore adapter has not been connected to a live
+project or validated against deployed IAM/index settings. Do not switch the
+production service until integration tests against a dedicated staging
+project pass.
