@@ -31,6 +31,15 @@ The evaluator reports:
 
 The GitHub Actions workflow `.github/workflows/retrieval-eval.yml` builds a fresh Chroma index using the configured sentence-transformer model and executes this benchmark on pushes to `project/bootstrap`. It can also be started manually from the Actions tab.
 
+### Recorded retrieval result — 26 December 2026
+
+The GitHub Actions retrieval run at commit `2b92d7c8a6ef` completed successfully:
+
+- **Recall@3: 1.000 (20/20 queries)** — every expected source appeared in the top three.
+- **MRR@3: 1.000** — the first relevant source ranked first for every query.
+
+See the [successful GitHub Actions run](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/51919343422) for the full per-query output.
+
 This 20-query benchmark is a small, synthetic smoke benchmark curated from the repository's own KB. It is useful for checking regressions in this project, but it is not an independently validated or statistically representative evaluation set. Do not generalize its score to production helpdesk traffic.
 
 ## Agent evaluation
