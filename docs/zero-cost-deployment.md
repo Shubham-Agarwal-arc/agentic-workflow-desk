@@ -113,3 +113,28 @@ backups separately. The Firestore adapter has not been connected to a live
 project or validated against deployed IAM/index settings. Do not switch the
 production service until integration tests against a dedicated staging
 project pass.
+
+
+## Staging validation added to the repository
+
+The repository now includes a Firestore Emulator integration suite and a separate GitHub Actions workflow. It exercises transactional ID allocation, ticket create/read/list behavior, cross-user access denial, and audit writes without using a billable Google Cloud project. Run it locally with:
+
+```bash
+npm install --global firebase-tools
+pip install -r requirements.firestore.txt
+firebase emulators:exec --project demo-agentic-workflow-desk --only firestore "pytest -q -m firestore_integration"
+```
+
+The container installs the optional Firestore SDK so the same image can run with either SQLite or Firestore selected by environment. `/readyz` now checks Firestore rather than creating/depending on a local SQLite database when `TICKET_STORAGE_BACKEND=firestore`; it still checks the configured Ollama-compatible inference endpoint.
+
+For the Cloud Run runtime service account, grant only the Firestore data permissions it needs (typically the predefined **Cloud Datastore User** role, `roles/datastore.user`, scoped to the dedicated project). Do not use Owner or Editor. Keep Firebase Authentication administration in a separate trusted operator identity; the runtime service should not receive Firebase Admin user-management permissions.
+
+For Firebase Google sign-in, set the API verifier configuration to:
+- issuer: `https://securetoken.google.com/PROJECT_ID`
+- audience: `PROJECT_ID`
+- JWKS: `https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com`
+- group claim: `groups`
+
+A trusted administrator must assign the `groups: ["helpdesk-users"]` custom claim using the Firebase Admin SDK. Do not let the client set it. The existing API's generic RS256 OIDC verifier uses these values without weakening issuer, audience, expiry, subject, or group validation.
+
+The emulator workflow is not a substitute for a staging-project smoke test: it cannot prove IAM bindings, production indexes, billing safeguards, Firebase custom-claim issuance, Cloud Run networking, or the selected inference endpoint. Those still require access to the user's dedicated Google Cloud/Firebase projects and an explicit billing approval.

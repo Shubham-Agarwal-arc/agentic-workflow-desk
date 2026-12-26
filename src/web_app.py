@@ -72,7 +72,11 @@ def _dependency_probe() -> None:
     from src import db
     base=os.getenv("OLLAMA_BASE_URL","http://localhost:11434").rstrip("/")
     with urlopen(base+"/api/tags",timeout=3): pass
-    with db.conn(): pass
+    if os.getenv("TICKET_STORAGE_BACKEND","sqlite").strip().lower() == "firestore":
+        repository = db._firestore_repository()
+        repository.client.collection("_system").document("_health").get(timeout=3)
+    else:
+        with db.conn(): pass
 
 async def readiness(_: Request) -> JSONResponse:
     try: await asyncio.wait_for(asyncio.to_thread(_dependency_probe),timeout=5)
