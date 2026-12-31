@@ -443,3 +443,10 @@ For each task performed, append:
 - The intermediate workflow run `53020891265` passed local stack start and legacy migration reset, but failed in the inline `psql DO $$` reproduction block: GitHub Actions shell logging/execution reduced the dollar-quoted delimiter and PostgreSQL received `DO $`. The migration itself was not reached in that run.
 - Replaced inline shell SQL/apt-installed `psql` with `scripts/verify_m1_migration.py`, using psycopg, loopback-only URL enforcement, and explicit `sslmode=disable`. The script seeds legacy audit history, reproduces the expected FK rejection, and validates the migrated schema/history.
 - Updated the M1 workflow to use the verifier; the new workflow run is pending/in progress. No acceptance claim recorded yet.
+
+### 2027-01-01 — M0/M1 database verifier consolidation
+
+- Updated the M0 clean-reset workflow to validate the current M1 schema and all three migrations. Its fresh database assertions now use `scripts/verify_m1_migration.py assert-empty`, so the workflow is no longer tied to the removed `ticket_id` FK index.
+- Added an `assert-empty` mode to the shared verifier for tables, RLS flags, current indexes, target_id text column, three migration versions, and zero ticket/audit rows.
+- Both M0 and M1 DB verification now avoid inline dollar-quoted SQL and apt-installed `psql`; both use loopback-only psycopg.
+- Existing fast backend and Firestore workflows passed again on the product branch (runs [53021371609](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53021371609) and [53021371588](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53021371588)). M1-specific PostgreSQL acceptance is still pending.
