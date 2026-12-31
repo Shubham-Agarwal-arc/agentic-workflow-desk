@@ -457,3 +457,9 @@ For each task performed, append:
 - Added an explicit transaction immediately after enabling SQLite foreign keys; the existing context manager commits on success and rolls back/closes on error.
 - Added failure-injection coverage using a malformed legacy audit table: the copy must fail, the original schema must remain, and the temporary replacement table must not remain.
 - This is additional M1 durability coverage; the current M1 acceptance run will include these changes through branch-scoped rerun.
+
+### 2027-01-01 — M0 clean-reset verifier dependency fix
+
+- The clean-reset M0 workflow successfully started local Supabase and applied all three migrations, but the Python verifier failed at import because that job did not install psycopg.
+- Added Python 3.11 setup and `requirements.supabase.txt` installation to the M0 local database job. The M1 job already installs the same dependency.
+- The schema/migration itself passed reset; only the verifier process lacked its driver. A fresh M0 run is triggered by the workflow change.
