@@ -430,3 +430,10 @@ For each task performed, append:
 
 - Added `docs/M1_HOTFIX.md` describing the confirmed root cause, forward-only migration, SQLite compatibility path, PostgreSQL adapter changes, regression coverage, CI strategy, prior failed-run diagnosis, and explicit hosted-service safety boundary.
 - Current M1 acceptance run is workflow [53020891265](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53020891265) on commit `583361bdf86a7d3619aefd4a7fdcd7ca6621f234`; it is still in progress. No M1 completion claim is made.
+
+### 2027-01-01 — M1 PostgreSQL CI made self-contained
+
+- Added `scripts/verify_m1_migration.py`, which uses the test-only psycopg dependency and refuses any non-loopback database host. It reproduces the legacy FK failure, seeds a pre-migration audit row, and verifies target_id type, absence of FKs, index, RLS, migration ledger, and historical-event backfill.
+- Removed the workflow's apt-installed `psql` dependency. The database verifier now runs in Python against the same local-only DSN as integration tests.
+- Added branch-scoped CI concurrency to cancel stale M1 workflow runs, preventing intermediate commits from competing with the current acceptance run.
+- **Pending:** the current head's M1 workflow must still pass before closing M1.
