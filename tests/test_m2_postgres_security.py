@@ -10,8 +10,11 @@ from contextlib import contextmanager
 from datetime import date
 from urllib.parse import urlparse
 
-import psycopg
 import pytest
+
+# The general fast-test job intentionally does not install the optional
+# PostgreSQL driver. The dedicated M2 job installs it and runs this module.
+psycopg = pytest.importorskip("psycopg")
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
