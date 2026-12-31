@@ -450,3 +450,10 @@ For each task performed, append:
 - Added an `assert-empty` mode to the shared verifier for tables, RLS flags, current indexes, target_id text column, three migration versions, and zero ticket/audit rows.
 - Both M0 and M1 DB verification now avoid inline dollar-quoted SQL and apt-installed `psql`; both use loopback-only psycopg.
 - Existing fast backend and Firestore workflows passed again on the product branch (runs [53021371609](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53021371609) and [53021371588](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53021371588)). M1-specific PostgreSQL acceptance is still pending.
+
+### 2027-01-01 — SQLite schema-upgrade atomicity
+
+- Code review found that SQLite DDL must be explicitly enclosed in a transaction for the audit-table rebuild to roll back if the data-copy step fails.
+- Added an explicit transaction immediately after enabling SQLite foreign keys; the existing context manager commits on success and rolls back/closes on error.
+- Added failure-injection coverage using a malformed legacy audit table: the copy must fail, the original schema must remain, and the temporary replacement table must not remain.
+- This is additional M1 durability coverage; the current M1 acceptance run will include these changes through branch-scoped rerun.
