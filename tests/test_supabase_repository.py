@@ -30,3 +30,12 @@ def test_ssl_cannot_be_disabled_for_a_non_loopback_database():
             "postgresql://test-user:test-password@db.example.test:5432/postgres",
             sslmode="disable",
         )
+
+
+def test_environment_repository_keeps_tls_required_by_default(monkeypatch):
+    monkeypatch.setenv(
+        "SUPABASE_DB_URL",
+        "postgresql://test-user:test-password@hosted.example.test:5432/postgres",
+    )
+    repository = SupabaseTicketRepository.from_environment()
+    assert repository.sslmode == "require"
