@@ -56,6 +56,8 @@ def conn() -> Iterator[sqlite3.Connection]:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(DB_PATH, timeout=10)
     connection.row_factory = sqlite3.Row
+    # Match PostgreSQL foreign-key enforcement for local regression coverage.
+    connection.execute("PRAGMA foreign_keys = ON")
     connection.execute(
         """CREATE TABLE IF NOT EXISTS tickets (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -73,10 +75,38 @@ def conn() -> Iterator[sqlite3.Connection]:
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             action TEXT NOT NULL,
             subject TEXT NOT NULL,
-            ticket_id INTEGER,
+            target_id TEXT,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )"""
     )
+    # Additive migration for existing SQLite files: preserve their audit history
+    # while replacing the legacy ticket_id reference with an unconstrained text ID.
+    audit_columns = {
+        row["name"] for row in connection.execute(
+            "PRAGMA table_info(ticket_audit_events)"
+        ).fetchall()
+    }
+    if "target_id" not in audit_columns:
+        legacy_target = "CAST(ticket_id AS TEXT)" if "ticket_id" in audit_columns else "NULL"
+        connection.execute(
+            """CREATE TABLE ticket_audit_events_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                action TEXT NOT NULL,
+                subject TEXT NOT NULL,
+                target_id TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )"""
+        )
+        connection.execute(
+            f"""INSERT INTO ticket_audit_events_new
+                (id, action, subject, target_id, created_at)
+                SELECT id, action, subject, {legacy_target}, created_at
+                FROM ticket_audit_events"""
+        )
+        connection.execute("DROP TABLE ticket_audit_events")
+        connection.execute(
+            "ALTER TABLE ticket_audit_events_new RENAME TO ticket_audit_events"
+        )
     try:
         yield connection
         connection.commit()
@@ -114,8 +144,8 @@ def create_ticket(user: str, issue: str, priority: str = "medium") -> dict:
         ticket_id = cursor.lastrowid
         row = connection.execute("SELECT * FROM tickets WHERE id = ?", (ticket_id,)).fetchone()
         connection.execute(
-            "INSERT INTO ticket_audit_events(action, subject, ticket_id) VALUES (?, ?, ?)",
-            ("created", user, ticket_id),
+            "INSERT INTO ticket_audit_events(action, subject, target_id) VALUES (?, ?, ?)",
+            ("created", user, str(ticket_id)),
         )
         return dict(row)
 
@@ -129,8 +159,8 @@ def get_ticket(ticket_id: int) -> dict | None:
     with conn() as connection:
         row = connection.execute("SELECT * FROM tickets WHERE id = ?", (ticket_id,)).fetchone()
         connection.execute(
-            "INSERT INTO ticket_audit_events(action, subject, ticket_id) VALUES (?, ?, ?)",
-            ("read_requested", str(ticket_id), ticket_id),
+            "INSERT INTO ticket_audit_events(action, subject, target_id) VALUES (?, ?, ?)",
+            ("read_requested", str(ticket_id), str(ticket_id)),
         )
         return dict(row) if row else None
 
@@ -147,8 +177,8 @@ def get_ticket_for_user(ticket_id: int, user: str) -> dict | None:
             "SELECT * FROM tickets WHERE id = ? AND user = ?", (ticket_id, user)
         ).fetchone()
         connection.execute(
-            "INSERT INTO ticket_audit_events(action, subject, ticket_id) VALUES (?, ?, ?)",
-            ("read_requested", user, ticket_id),
+            "INSERT INTO ticket_audit_events(action, subject, target_id) VALUES (?, ?, ?)",
+            ("read_requested", user, str(ticket_id)),
         )
         return dict(row) if row else None
 
@@ -173,5 +203,8 @@ def list_audit_events() -> list[dict]:
     if backend is not None:
         return backend.list_audit_events()
     with conn() as connection:
-        rows = connection.execute("SELECT * FROM ticket_audit_events ORDER BY id").fetchall()
+        rows = connection.execute(
+            """SELECT id, action, subject, target_id, created_at
+               FROM ticket_audit_events ORDER BY id"""
+        ).fetchall()
         return [dict(row) for row in rows]
