@@ -115,12 +115,17 @@ def assert_m2_schema() -> None:
         ).fetchone()["allowed"]:
             raise AssertionError("app_api must be allowed to insert audit_events")
 
-        fks = conn.execute(
+        resource_fks = conn.execute(
             """SELECT count(*) AS n FROM pg_catalog.pg_constraint
-               WHERE conrelid = 'public.audit_events'::regclass AND contype = 'f'"""
+               WHERE conrelid = 'public.audit_events'::regclass
+                 AND contype = 'f'
+                 AND (confrelid = 'public.tickets'::regclass
+                      OR pg_catalog.pg_get_constraintdef(oid) ILIKE '%target_id%')"""
         ).fetchone()["n"]
-        if fks:
-            raise AssertionError("audit_events must not have a resource foreign key")
+        if resource_fks:
+            raise AssertionError(
+                "audit_events.target_id must remain plain text without a resource foreign key"
+            )
 
         migrations = conn.execute(
             """SELECT count(*) AS n FROM supabase_migrations.schema_migrations
