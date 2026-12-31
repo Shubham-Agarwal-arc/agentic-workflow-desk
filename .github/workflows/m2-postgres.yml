@@ -79,7 +79,7 @@ jobs:
       - name: Test tenant isolation and security using the real app_api login role
         env:
           AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: pytest -q -m m2_security
+        run: pytest -q tests/test_m2_postgres_security.py -m m2_security
 
       - name: Stop local Supabase stack
         if: always() && steps.setup-cli.outcome == 'success'
