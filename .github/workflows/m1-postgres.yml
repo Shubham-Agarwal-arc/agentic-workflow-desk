@@ -6,6 +6,8 @@ on:
     paths:
       - "src/db.py"
       - "src/supabase_repository.py"
+      - "src/tenant_db.py"
+      - "tests/test_m2_postgres_security.py"
       - "tests/test_tools.py"
       - "tests/test_supabase_repository.py"
       - "tests/test_supabase_repository_integration.py"
