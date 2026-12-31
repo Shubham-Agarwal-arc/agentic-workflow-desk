@@ -1,7 +1,5 @@
 -- M1: audit records must be able to describe lookups of missing resources.
 -- Keep the actor in subject and store the requested resource identifier as text.
-BEGIN;
-
 ALTER TABLE public.ticket_audit_events
   ADD COLUMN IF NOT EXISTS target_id text;
 
@@ -28,5 +26,3 @@ ALTER TABLE public.ticket_audit_events
 CREATE INDEX ticket_audit_events_target_id_idx
   ON public.ticket_audit_events (target_id)
   WHERE target_id IS NOT NULL;
-
-COMMIT;
