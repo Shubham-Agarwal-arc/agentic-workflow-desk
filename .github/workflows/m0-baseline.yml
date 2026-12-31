@@ -3,6 +3,8 @@ name: M0 audit baseline
 on:
   push:
     branches: ["product/**"]
+    paths-ignore:
+      - "docs/PROGRESS.md"
   workflow_dispatch:
 
 permissions:
@@ -75,8 +77,9 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: supabase/setup-cli@v3
+        id: setup-cli
         with:
-          version: "3.0.1"
+          version: "3.8.0"
       - name: Check CLI and command contracts
         run: |
           supabase --version
@@ -84,6 +87,7 @@ jobs:
           supabase db reset --help
           supabase migration list --help
       - name: Start an isolated local Postgres stack
+        id: start-stack
         run: |
           supabase start -x gotrue,imgproxy,realtime,storage-api,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
       - name: Apply all migrations to a clean local database
@@ -141,5 +145,5 @@ jobs:
           $$;
           SQL
       - name: Stop local Supabase stack
-        if: always()
+        if: always() && steps.setup-cli.outcome == 'success'
         run: supabase stop --no-backup
