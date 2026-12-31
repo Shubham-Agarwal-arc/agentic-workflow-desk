@@ -39,11 +39,10 @@ jobs:
         with:
           version: "3.8.0"
 
-      - name: Install project and local PostgreSQL test dependencies
+      - name: Install focused M2 PostgreSQL test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --require-hashes -r requirements.txt
-          python -m pip install -r requirements.supabase.txt
+          python -m pip install "pytest>=8.3,<10" -r requirements.supabase.txt
 
       - name: Validate local Supabase CLI
         run: |
