@@ -162,3 +162,31 @@ def test_legacy_sqlite_foreign_key_failure_is_reproduced_and_migrated():
         ("created", "legacy-user", "1"),
         ("read_requested", "missing-user", "999991"),
     ]
+
+
+
+def test_sqlite_ticket_insert_rolls_back_when_audit_write_fails():
+    with db.conn() as connection:
+        connection.execute(
+            """CREATE TRIGGER reject_created_audit
+               BEFORE INSERT ON ticket_audit_events
+               WHEN NEW.action = 'created'
+               BEGIN
+                 SELECT RAISE(ABORT, 'simulated audit write failure');
+               END"""
+        )
+
+    try:
+        with pytest.raises(sqlite3.IntegrityError, match="simulated audit write failure"):
+            db.create_ticket("rollback-user", "must not be committed")
+
+        with db.conn() as connection:
+            count = connection.execute(
+                "SELECT count(*) FROM tickets WHERE user = ?",
+                ("rollback-user",),
+            ).fetchone()[0]
+            assert count == 0
+            connection.execute("DROP TRIGGER reject_created_audit")
+    finally:
+        with db.conn() as connection:
+            connection.execute("DROP TRIGGER IF EXISTS reject_created_audit")
