@@ -49,6 +49,7 @@ jobs:
           supabase --version
           supabase db reset --help
           supabase migration list --help
+          supabase migration up --help
 
       - name: Start isolated local Supabase stack
         id: start-stack
@@ -62,13 +63,21 @@ jobs:
           supabase db reset --last 1
           supabase migration list
 
-      - name: Reproduce the original PostgreSQL foreign-key failure
+      - name: Reproduce the original PostgreSQL foreign-key failure and seed legacy audit history
         env:
           PGPASSWORD: postgres
         run: |
           psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" --no-psqlrc --set=ON_ERROR_STOP=1 <<'SQL'
-          DO $$
+          DO $
+          DECLARE
+            existing_ticket_id bigint;
           BEGIN
+            INSERT INTO public.tickets("user", issue)
+            VALUES ('m1-history-preservation', 'pre-migration ticket')
+            RETURNING id INTO existing_ticket_id;
+            INSERT INTO public.ticket_audit_events(action, subject, ticket_id)
+            VALUES ('created', 'm1-history-preservation', existing_ticket_id);
+
             BEGIN
               INSERT INTO public.ticket_audit_events(action, subject, ticket_id)
               VALUES ('read_requested', 'm1-legacy-reproduction', 9223372036854775807);
@@ -78,14 +87,14 @@ jobs:
                 RAISE NOTICE 'Confirmed: legacy audit FK rejects a missing ticket target';
             END;
           END
-          $$;
+          $;
           SQL
 
-      - name: Apply the complete forward-only migration history
+      - name: Apply only the pending forward migration without resetting existing rows
         env:
           PGPASSWORD: postgres
         run: |
-          supabase db reset
+          supabase migration up --local
           supabase migration list
 
       - name: Assert the new audit schema and immutable migration history
@@ -135,6 +144,18 @@ jobs:
               WHERE oid = 'public.ticket_audit_events'::regclass
             ) THEN
               RAISE EXCEPTION 'RLS was not preserved on ticket_audit_events';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1
+              FROM public.ticket_audit_events
+              WHERE action = 'created'
+                AND subject = 'm1-history-preservation'
+                AND target_id = (
+                  SELECT id::text FROM public.tickets
+                  WHERE "user" = 'm1-history-preservation'
+                )
+            ) THEN
+              RAISE EXCEPTION 'Existing audit history was not backfilled to target_id';
             END IF;
             SELECT count(*) INTO applied_migrations
             FROM supabase_migrations.schema_migrations
