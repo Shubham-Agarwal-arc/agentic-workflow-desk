@@ -1,6 +1,6 @@
 # M1 — Missing-ticket audit foreign-key hotfix
 
-**Status:** Implementation committed; final PostgreSQL CI verification pending.  
+**Status:** COMPLETE — implementation and local PostgreSQL/SQLite acceptance checks passed.  
 **Branch:** `product/v1`  
 **Safety boundary:** all database work is confined to a disposable local Supabase/PostgreSQL stack. No hosted database, deployment, or `main` branch was modified.
 
@@ -53,9 +53,20 @@ The tests are guarded by `AWD_TEST_DATABASE_URL` and refuse non-loopback hosts. 
 
 ## Validation history
 
-The first M1 CI attempt reproduced the old FK rejection and passed the forward migration/schema assertions. Its test stage produced 66 passed, 1 skipped, 6 deselected, and 4 PostgreSQL setup errors because the integration fixture initially used the production TLS default against local Postgres, which does not expose TLS. That test-harness mismatch was corrected by adding explicit loopback-only no-TLS integration configuration. Production configuration remains TLS-required.
+The iterative CI fixes and their failure causes are recorded in `docs/PROGRESS.md`. The final M1 acceptance workflow completed successfully:
 
-A subsequent workflow on the current branch head is the acceptance run. **Do not mark M1 complete until its migration, schema/backfill assertions, SQLite tests, PostgreSQL tests, and regression suite all pass.** Record the exact run URL and test summary here when available.
+- [M1 PostgreSQL audit regression — run 53022194697](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53022194697)
+- Legacy FK reproduction and pre-migration audit-row seed: **PASS**.
+- Pending forward-only migration applied without resetting the seeded row: **PASS**.
+- New target schema, FK removal, index, RLS, migration ledger and historical backfill assertions: **PASS**.
+- SQLite, PostgreSQL integration, and all non-live-LLM/non-Firestore-emulator tests: **74 passed, 1 skipped, 6 deselected in 8.85 seconds**.
+- Local Supabase stack shutdown: **PASS**.
+
+The PostgreSQL tests exercised owned, unowned and nonexistent ticket IDs; audit target recording; the absence of a ticket FK; and transactional rollback when an audit insert fails. SQLite tests reproduced the old FK failure with enforcement enabled, verified legacy data migration, verified a failed migration copy rolls back its schema changes, and verified ticket creation rolls back when its audit insert fails.
+
+The one skipped test and six deselected tests remain accurately represented by the CI test output; no claim is made that live-LLM or Firestore-emulator coverage ran in this M1 job. The existing Firestore emulator and fast test workflows passed independently on the product branch.
+
+**M1 acceptance is complete.** The forward migration remains local-test validated only; it has not been run against hosted Supabase.
 
 ## Release boundary
 
