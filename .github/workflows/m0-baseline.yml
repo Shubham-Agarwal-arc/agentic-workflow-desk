@@ -1,0 +1,145 @@
+name: M0 audit baseline
+
+on:
+  push:
+    branches: ["product/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    name: Full-history secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Scan repository history for secrets
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+
+  backend-tests:
+    name: Python baseline (all non-live-model tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install hash-locked dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --require-hashes -r requirements.txt
+      - name: Run fast and local integration tests
+        run: pytest -q -m "not llm and not firestore_integration"
+
+  frontend:
+    name: Frontend type-check and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Type-check
+        run: npm run lint
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+          NEXT_PUBLIC_API_URL: https://api.example.com
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+          NEXT_PUBLIC_API_URL: https://api.example.com
+
+  local-supabase:
+    name: Rebuild and inspect local Supabase migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: supabase/setup-cli@v3
+        with:
+          version: "3.0.1"
+      - name: Check CLI and command contracts
+        run: |
+          supabase --version
+          supabase start --help
+          supabase db reset --help
+          supabase migration list --help
+      - name: Start an isolated local Postgres stack
+        run: |
+          supabase start -x gotrue,imgproxy,realtime,storage-api,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+      - name: Apply all migrations to a clean local database
+        run: |
+          supabase db reset
+          supabase migration list
+      - name: Verify migrated schema, security flags, indexes and empty baseline
+        env:
+          PGPASSWORD: postgres
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" --no-psqlrc --set=ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          DECLARE
+            applied_migrations integer;
+          BEGIN
+            IF to_regclass('public.tickets') IS NULL THEN
+              RAISE EXCEPTION 'public.tickets is missing';
+            END IF;
+            IF to_regclass('public.ticket_audit_events') IS NULL THEN
+              RAISE EXCEPTION 'public.ticket_audit_events is missing';
+            END IF;
+            IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.tickets'::regclass) THEN
+              RAISE EXCEPTION 'RLS is not enabled on public.tickets';
+            END IF;
+            IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.ticket_audit_events'::regclass) THEN
+              RAISE EXCEPTION 'RLS is not enabled on public.ticket_audit_events';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+              WHERE schemaname = 'public' AND indexname = 'tickets_user_id_desc_idx'
+            ) THEN
+              RAISE EXCEPTION 'tickets_user_id_desc_idx is missing';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+              WHERE schemaname = 'public' AND indexname = 'ticket_audit_events_ticket_id_idx'
+            ) THEN
+              RAISE EXCEPTION 'ticket_audit_events_ticket_id_idx is missing';
+            END IF;
+            SELECT count(*) INTO applied_migrations
+            FROM supabase_migrations.schema_migrations
+            WHERE version IN ('20261226144207', '20261226144223');
+            IF applied_migrations <> 2 THEN
+              RAISE EXCEPTION 'Expected 2 tracked migrations, found %', applied_migrations;
+            END IF;
+            IF (SELECT count(*) FROM public.tickets) <> 0 THEN
+              RAISE EXCEPTION 'tickets must be empty in the fresh baseline database';
+            END IF;
+            IF (SELECT count(*) FROM public.ticket_audit_events) <> 0 THEN
+              RAISE EXCEPTION 'ticket_audit_events must be empty in the fresh baseline database';
+            END IF;
+          END
+          $$;
+          SQL
+      - name: Stop local Supabase stack
+        if: always()
+        run: supabase stop --no-backup
