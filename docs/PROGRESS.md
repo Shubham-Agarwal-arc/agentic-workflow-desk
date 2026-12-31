@@ -437,3 +437,9 @@ For each task performed, append:
 - Removed the workflow's apt-installed `psql` dependency. The database verifier now runs in Python against the same local-only DSN as integration tests.
 - Added branch-scoped CI concurrency to cancel stale M1 workflow runs, preventing intermediate commits from competing with the current acceptance run.
 - **Pending:** the current head's M1 workflow must still pass before closing M1.
+
+### 2027-01-01 — M1 SQL-shell verification issue and correction
+
+- The intermediate workflow run `53020891265` passed local stack start and legacy migration reset, but failed in the inline `psql DO $$` reproduction block: GitHub Actions shell logging/execution reduced the dollar-quoted delimiter and PostgreSQL received `DO $`. The migration itself was not reached in that run.
+- Replaced inline shell SQL/apt-installed `psql` with `scripts/verify_m1_migration.py`, using psycopg, loopback-only URL enforcement, and explicit `sslmode=disable`. The script seeds legacy audit history, reproduces the expected FK rejection, and validates the migrated schema/history.
+- Updated the M1 workflow to use the verifier; the new workflow run is pending/in progress. No acceptance claim recorded yet.
