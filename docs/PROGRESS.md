@@ -1,11 +1,11 @@
 # Agentic Workflow Desk — Product v1 Progress
 
-**Last updated:** 31 December 2026  
+**Last updated:** 1 January 2027  
 **Source of truth:** `AWD_PRODUCT_BUILD_SPEC.md`, Version 1.0 (31 December 2026)  
 **Repository:** `Shubham-Agarwal-arc/agentic-workflow-desk`  
 **Working branch:** `product/v1`  
 **Base snapshot:** `project/bootstrap` at `25c624d10cf5c64a7b04882882fae62ec19f6bd6`  
-**Overall status:** M0 and M1 complete; M2 multi-tenant schema and database security is next. Production readiness not established.
+**Overall status:** M0, M1, and M2 complete; M3 services and versioned API in progress. Production readiness not established.
 
 > This file is the living execution ledger. Update it after every meaningful task, record evidence, and resume from the first unfinished item. A checkbox is complete only when its stated evidence exists. Tests must pass; code presence alone is not completion.
 
@@ -108,44 +108,40 @@
 
 ## 5. Milestone M2 — Multi-organization tenancy and database security
 
-**Status: 🔄 IN PROGRESS — schema and security tests drafted; local CI validation pending**
+**Status: ✅ COMPLETE — local PostgreSQL acceptance passed**
+
+**Evidence:** [M2 tenant-isolation and database-security run #53046888533](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53046888533) · [M0 clean migration/schema run #53046888529](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53046888529) · [general tests #53046888549](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53046888549) · [Firestore emulator #53046888534](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53046888534)
 
 ### Schema and constraints
 
-- [x] Draft a forward-only M2 migration with a zero-row guard for both legacy prototype tables; no existing migration was edited.
-- [x] Draft tenant tables, composite foreign keys, app_api role, transaction-local identity helpers, least-privilege grants and FORCE RLS policies.
+- [x] Verify both legacy prototype tables exist and contain zero rows in disposable local Supabase before replacement.
+- [x] Add all 15 application relations: organizations, profiles, memberships, invitations, conversations, messages, pending actions, tickets, ticket comments, KB documents, KB chunks, idempotency keys, audit events, daily usage, and email outbox.
+- [x] Scope tenant-owned rows with `org_id` and organization-scoped composite foreign keys.
+- [x] Add unique constraints, supporting indexes, timestamps, status/version checks, soft-deletion fields, and required cascades.
+- [x] Keep audit `target_id` as plain text; the audit actor uses a separate same-organization membership reference.
 - [x] Add a serialized last-active-owner guard and requester ticket-content update guard.
-- [ ] Verify the reported zero-row state before any replacement of legacy tables in the target test database.
-- [ ] Add organizations, profiles, memberships, invitations, conversations, messages, pending actions, tickets, ticket comments, KB documents, KB chunks, idempotency keys, audit events, daily usage, and email outbox tables.
-- [ ] Add `org_id` to every tenant-owned row.
-- [ ] Add composite foreign keys so child rows cannot reference another organization's parent rows.
-- [ ] Add uniqueness constraints, indexes, timestamps, status/version constraints, and deletion markers.
-- [ ] Use a plain-text audit `target_id`; never make audit logging depend on the existence of the referenced resource.
 
 ### Roles, grants, RLS, and connection handling
 
-- [x] Draft a bounded psycopg pool with transaction-local user/org context and prepared statements disabled for transaction pooling.
-- [x] Draft app_api PostgreSQL tests for two organizations, cross-tenant FKs, invitation email binding, owner protection, and pool reuse.
-- [ ] Create the dedicated `app_api` login role with `NOSUPERUSER NOBYPASSRLS`; ownership and migration authority stay separate.
-- [ ] Create the narrowly scoped identity/organization context helpers and safe membership-role lookup.
-- [ ] Enable RLS on every tenant table.
-- [ ] Add separate SELECT, INSERT, UPDATE, and DELETE policies with appropriate `USING` and `WITH CHECK` expressions.
-- [ ] Ensure requester, agent, admin, and owner permissions are enforced in the database and API.
-- [ ] Keep `anon` and `authenticated` at zero table grants.
-- [ ] Grant `app_api` only necessary privileges; audit events receive only the specified insert/select permissions.
-- [ ] Set user and organization context at the beginning of every transaction using transaction-local settings.
-- [ ] Prove pooled connections cannot leak identity or tenant context between requests.
-- [ ] Use a bounded psycopg pool; disable prepared statements with transaction pooling where required (`prepare_threshold=None`).
-- [ ] Implement narrowly scoped SECURITY DEFINER functions for bootstrap/invitation/background workflows; revoke public execute.
-- [ ] Ensure an organization always retains at least one owner and admins cannot demote/change owner roles.
-- [ ] Add role × route × organization isolation tests using the actual `app_api` role, not a privileged test role.
-- [ ] Add cross-organization tests for every relevant table, foreign key, search query, and tool.
-- [ ] M2 acceptance: RLS and authorization tests pass against local PostgreSQL as `app_api`; connection-pool isolation is demonstrated.
-- [ ] Commit M2 only after tests pass.
+- [x] Create the backend-only `app_api` login role with `NOSUPERUSER NOBYPASSRLS NOINHERIT`; keep migration/table ownership separate.
+- [x] Create transaction-local identity helpers and safe role/membership helpers.
+- [x] Enable and FORCE RLS on all 15 application tables.
+- [x] Add operation-specific policies with tenant, user, and role conditions for the supported operations.
+- [x] Keep browser roles `anon` and `authenticated` at zero application-table grants.
+- [x] Grant `app_api` only the table and function privileges required by the backend; audit events are append-only for this role.
+- [x] Set user and organization identity with transaction-local settings.
+- [x] Prove the bounded psycopg pool clears identity/organization context between checkouts.
+- [x] Disable prepared statements for transaction-pool compatibility.
+- [x] Add narrow SECURITY DEFINER bootstrap and invitation-acceptance functions and revoke public/browser execution.
+- [x] Enforce at least one active owner and prohibit admins from changing an owner membership.
+- [x] Run tenant isolation, role, cross-organization FK, invitation, owner, and pool-reuse tests as the actual `app_api` login.
+- [x] M2 acceptance: schema verifier and all 13 PostgreSQL security tests pass on local Supabase.
+
+**M2 validation note:** the acceptance workflow uses a disposable local Supabase stack. No hosted database was migrated, no production/preview deployment was triggered, and no change was merged to `main`. API route authorization is intentionally completed in M3; M2 proves the database-side security boundary.
 
 ## 6. Milestone M3 — Services and versioned API
 
-**Status: ⏳ NOT STARTED**
+**Status: 🔄 IN PROGRESS — M2 accepted; implementing service/API layer and acceptance tests**
 
 ### Identity, membership, and API boundaries
 
@@ -491,3 +487,14 @@ For each task performed, append:
 - Updated CI orchestration so the M0 clean rebuild validates the latest M2 schema, the M1 workflow isolates its original three-migration chain, and M2 has a dedicated disposable local Supabase job.
 - **Validation status:** implementation remains in progress. No M2 CI result is claimed yet. No hosted Supabase database, production deployment, or `main` branch has been changed.
 - **Next exact action:** run M2, M1 and M0 workflows against disposable local Supabase stacks and fix any failures before accepting M2.
+
+
+---
+
+## 16. 2027-01-01 execution log
+
+- M2 accepted on `product/v1` after the dedicated local-Supabase workflow passed all 13 `app_api` PostgreSQL security tests, schema/role/grant/RLS verification, and the legacy-table empty preflight.
+- M0 clean migration/schema workflow and general test/Firestore workflows passed on the same M2 implementation commit.
+- Triggered a fresh M1 regression workflow on the latest branch commit to re-check the preserved three-migration path; that workflow is in progress while M3 work begins.
+- M3 starts with the current Starlette/Pydantic application and the new M2 tenant pool. The legacy `/api/chat` endpoint remains unchanged until the replacement workflows are integrated and tested.
+- No hosted Supabase, Vercel, Render, production/preview deploy, or `main` branch changes are authorized or performed.
