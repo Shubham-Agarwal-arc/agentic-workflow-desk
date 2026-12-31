@@ -27,7 +27,7 @@ $$;
 DROP TABLE IF EXISTS public.ticket_audit_events;
 DROP TABLE IF EXISTS public.tickets;
 
-DO $
+DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'app_api') THEN
     CREATE ROLE app_api LOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT;
@@ -43,7 +43,7 @@ BEGIN
     ALTER ROLE app_api LOGIN NOINHERIT;
   END IF;
 END
-$;
+$$;
 
 CREATE SCHEMA IF NOT EXISTS app;
 REVOKE ALL ON SCHEMA app FROM PUBLIC, anon, authenticated;
