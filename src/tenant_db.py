@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from typing import Iterator
-from urllib.parse import urlparse
 from uuid import UUID
 
 
@@ -25,10 +24,8 @@ class TenantConnectionPool:
         timeout: float = 5.0,
         sslmode: str = "require",
     ) -> None:
-        if not isinstance(connection_string, str) or not connection_string.startswith(
-            ("postgres://", "postgresql://")
-        ):
-            raise ValueError("A PostgreSQL connection URL is required")
+        if not isinstance(connection_string, str) or not connection_string.strip():
+            raise ValueError("A PostgreSQL connection string is required")
         if isinstance(min_size, bool) or not isinstance(min_size, int) or min_size < 1:
             raise ValueError("min_size must be a positive integer")
         if isinstance(max_size, bool) or not isinstance(max_size, int) or max_size < min_size:
@@ -39,20 +36,31 @@ class TenantConnectionPool:
             raise ValueError("timeout must be between 0 and 60 seconds")
         if sslmode not in {"require", "verify-ca", "verify-full", "disable"}:
             raise ValueError("Unsupported PostgreSQL SSL mode")
-        if sslmode == "disable" and urlparse(connection_string).hostname not in {
-            "localhost", "127.0.0.1", "::1"
-        }:
-            raise ValueError("SSL may only be disabled for loopback PostgreSQL test databases")
 
         try:
             from psycopg.rows import dict_row
-            from psycopg.conninfo import make_conninfo
+            from psycopg.conninfo import conninfo_to_dict, make_conninfo
             from psycopg_pool import ConnectionPool
         except ImportError as error:
             raise RuntimeError(
                 "Tenant PostgreSQL pooling requires psycopg and psycopg-pool; "
                 "install requirements.supabase.txt"
             ) from error
+
+        try:
+            conninfo_options = conninfo_to_dict(connection_string)
+        except Exception as error:
+            raise ValueError(
+                "A valid PostgreSQL URL or libpq connection string is required"
+            ) from error
+
+        if sslmode == "disable":
+            host_value = conninfo_options.get("host") or conninfo_options.get("hostaddr") or ""
+            hosts = [part.strip() for part in host_value.split(",") if part.strip()]
+            if not hosts or any(host not in {"localhost", "127.0.0.1", "::1"} for host in hosts):
+                raise ValueError(
+                    "SSL may only be disabled for loopback PostgreSQL test databases"
+                )
 
         self._pool = ConnectionPool(
             conninfo=make_conninfo(

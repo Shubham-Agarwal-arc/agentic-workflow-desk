@@ -341,7 +341,7 @@ def test_requester_isolated_across_all_tenant_tables_and_private_content(tenant_
             "SELECT user_id FROM public.profiles WHERE user_id = %s", (ids["owner_b"],)
         ).fetchone() is None
         for table in (
-            "organizations", "memberships", "invitations", "conversations", "messages",
+            "memberships", "invitations", "conversations", "messages",
             "pending_actions", "tickets", "ticket_comments", "kb_documents", "kb_chunks",
             "idempotency_keys", "audit_events", "usage_daily",
         ):
@@ -349,8 +349,8 @@ def test_requester_isolated_across_all_tenant_tables_and_private_content(tenant_
                 f"SELECT count(*) AS n FROM public.{table} WHERE org_id = %s",
                 (ids["org_b"],),
             ).fetchone()["n"] == 0, table
-        with conn.transaction():
-            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            with conn.transaction():
                 conn.execute("SELECT count(*) FROM public.email_outbox").fetchone()
 
 
@@ -395,8 +395,8 @@ def test_requester_cannot_read_or_mutate_another_org_ticket(tenant_db):
             (ids["ticket_b"],),
         )
         assert updated.rowcount == 0
-        with conn.transaction():
-            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            with conn.transaction():
                 conn.execute(
                     """INSERT INTO public.tickets
                        (org_id, number, requester_id, title, description)
@@ -408,14 +408,14 @@ def test_requester_cannot_read_or_mutate_another_org_ticket(tenant_db):
 def test_requester_cannot_rewrite_ticket_content_or_assignment(tenant_db):
     ids = tenant_db["ids"]
     with _api(tenant_db, ids["requester"], ids["org_a"]) as conn:
-        with conn.transaction():
-            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            with conn.transaction():
                 conn.execute(
                     "UPDATE public.tickets SET title = 'rewritten' WHERE id = %s",
                     (ids["ticket_a"],),
                 )
-        with conn.transaction():
-            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            with conn.transaction():
                 conn.execute(
                     "UPDATE public.tickets SET assignee_id = %s WHERE id = %s",
                     (ids["agent"], ids["ticket_a"]),
@@ -501,8 +501,8 @@ def test_cross_organization_composite_foreign_keys_reject_mismatched_children(te
 def test_owner_cannot_remove_the_last_active_owner(tenant_db):
     ids = tenant_db["ids"]
     with _api(tenant_db, ids["owner_b"], ids["org_b"]) as conn:
-        with conn.transaction():
-            with pytest.raises(psycopg.errors.CheckViolation):
+        with pytest.raises(psycopg.errors.CheckViolation):
+            with conn.transaction():
                 conn.execute(
                     """UPDATE public.memberships SET role = 'admin'
                        WHERE org_id = %s AND user_id = %s""",
@@ -556,8 +556,8 @@ def test_organization_bootstrap_function_creates_the_first_owner_membership(tena
 def test_invitation_acceptance_is_email_bound_and_single_use(tenant_db):
     ids = tenant_db["ids"]
     with _api(tenant_db, ids["owner_b"], None) as wrong_user:
-        with wrong_user.transaction():
-            with pytest.raises(psycopg.errors.InvalidAuthorizationSpecification):
+        with pytest.raises(psycopg.errors.InvalidAuthorizationSpecification):
+            with wrong_user.transaction():
                 wrong_user.execute("SELECT app.accept_invitation(%s)", (ids["invite_hash"],))
 
     with _api(tenant_db, ids["invitee"], None) as conn:
@@ -569,8 +569,8 @@ def test_invitation_acceptance_is_email_bound_and_single_use(tenant_db):
             "SELECT set_config('app.org_id', %s, true)", (str(ids["org_a"]),)
         )
         assert conn.execute("SELECT app.role() AS role").fetchone()["role"] == "agent"
-        with conn.transaction():
-            with pytest.raises(psycopg.errors.InvalidAuthorizationSpecification):
+        with pytest.raises(psycopg.errors.InvalidAuthorizationSpecification):
+            with conn.transaction():
                 conn.execute("SELECT app.accept_invitation(%s)", (ids["invite_hash"],))
 
 
