@@ -409,3 +409,11 @@ For each task performed, append:
 - Added a dedicated M1 CI workflow: reset to legacy migrations, reproduce the old PostgreSQL FK failure, seed a pre-migration audit event, apply the pending migration without resetting data, assert backfill/schema/history, and run the broader non-live-LLM test suite against local Supabase/PostgreSQL.
 - No hosted Supabase connection, production migration, deployment, or main-branch merge was performed.
 - **Pending:** CI must prove CLI migration application, data backfill, PostgreSQL tests, SQLite regression tests, and the full non-live-LLM regression suite before M1 can close.
+
+### 2027-01-01 — M1 test-harness safety and rollback hardening
+
+- Kept the runtime PostgreSQL adapter TLS-required by default; added an explicit no-TLS option only for loopback test hosts, with a unit test proving remote hosts cannot use it and environment configuration still defaults to `sslmode=require`.
+- Moved SQLite initialization and legacy table migration inside the connection rollback/close guard.
+- Added SQLite atomicity coverage proving a ticket insert rolls back when its audit insert fails.
+- Updated the PostgreSQL integration harness to use the explicit loopback-only connection mode; no production environment setting is relaxed.
+- M1 CI runs are queued/in progress; no pass claim recorded yet.
