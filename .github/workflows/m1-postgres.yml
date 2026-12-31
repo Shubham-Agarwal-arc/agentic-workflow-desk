@@ -1,0 +1,160 @@
+name: M1 PostgreSQL audit regression
+
+on:
+  push:
+    branches: ["product/**"]
+    paths:
+      - "src/db.py"
+      - "src/supabase_repository.py"
+      - "tests/test_tools.py"
+      - "tests/test_supabase_repository.py"
+      - "tests/test_supabase_repository_integration.py"
+      - "supabase/migrations/**"
+      - "supabase/config.jsonc"
+      - "pytest.ini"
+      - ".github/workflows/m1-postgres.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-regression:
+    name: Reproduce legacy FK defect, migrate, and run repository tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - uses: supabase/setup-cli@v3
+        id: setup-cli
+        with:
+          version: "3.8.0"
+
+      - name: Install hash-locked project and PostgreSQL test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --require-hashes -r requirements.txt
+          python -m pip install -r requirements.supabase.txt
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Validate CLI and local-only test setup
+        run: |
+          supabase --version
+          supabase db reset --help
+          supabase migration list --help
+
+      - name: Start isolated local Supabase stack
+        id: start-stack
+        run: |
+          supabase start -x gotrue,imgproxy,realtime,storage-api,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      - name: Apply only the legacy migrations
+        env:
+          PGPASSWORD: postgres
+        run: |
+          supabase db reset --last 1
+          supabase migration list
+
+      - name: Reproduce the original PostgreSQL foreign-key failure
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" --no-psqlrc --set=ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            BEGIN
+              INSERT INTO public.ticket_audit_events(action, subject, ticket_id)
+              VALUES ('read_requested', 'm1-legacy-reproduction', 9223372036854775807);
+              RAISE EXCEPTION 'Expected the legacy audit foreign key to reject a nonexistent ticket ID';
+            EXCEPTION
+              WHEN foreign_key_violation THEN
+                RAISE NOTICE 'Confirmed: legacy audit FK rejects a missing ticket target';
+            END;
+          END
+          $$;
+          SQL
+
+      - name: Apply the complete forward-only migration history
+        env:
+          PGPASSWORD: postgres
+        run: |
+          supabase db reset
+          supabase migration list
+
+      - name: Assert the new audit schema and immutable migration history
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" --no-psqlrc --set=ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          DECLARE
+            applied_migrations integer;
+            target_type text;
+            audit_foreign_keys integer;
+          BEGIN
+            SELECT data_type INTO target_type
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'ticket_audit_events'
+              AND column_name = 'target_id';
+            IF target_type IS DISTINCT FROM 'text' THEN
+              RAISE EXCEPTION 'Expected target_id text column, found %', target_type;
+            END IF;
+            IF EXISTS (
+              SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public'
+                AND table_name = 'ticket_audit_events'
+                AND column_name = 'ticket_id'
+            ) THEN
+              RAISE EXCEPTION 'Legacy ticket_id FK column still exists';
+            END IF;
+            SELECT count(*) INTO audit_foreign_keys
+            FROM pg_constraint
+            WHERE conrelid = 'public.ticket_audit_events'::regclass
+              AND contype = 'f';
+            IF audit_foreign_keys <> 0 THEN
+              RAISE EXCEPTION 'Audit table must not have resource foreign keys';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_indexes
+              WHERE schemaname = 'public'
+                AND indexname = 'ticket_audit_events_target_id_idx'
+            ) THEN
+              RAISE EXCEPTION 'target_id index is missing';
+            END IF;
+            IF NOT (
+              SELECT relrowsecurity
+              FROM pg_class
+              WHERE oid = 'public.ticket_audit_events'::regclass
+            ) THEN
+              RAISE EXCEPTION 'RLS was not preserved on ticket_audit_events';
+            END IF;
+            SELECT count(*) INTO applied_migrations
+            FROM supabase_migrations.schema_migrations
+            WHERE version IN (
+              '20261226144207',
+              '20261226144223',
+              '20270101000100'
+            );
+            IF applied_migrations <> 3 THEN
+              RAISE EXCEPTION 'Expected all 3 immutable/forward migrations, found %', applied_migrations;
+            END IF;
+          END
+          $$;
+          SQL
+
+      - name: Run SQLite, PostgreSQL, and all non-live-LLM regression tests
+        env:
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: pytest -q -m "not llm and not firestore_integration"
+
+      - name: Stop local Supabase stack
+        if: always() && steps.setup-cli.outcome == 'success'
+        run: supabase stop --no-backup
