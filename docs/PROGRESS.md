@@ -425,3 +425,8 @@ For each task performed, append:
 - Corrected the repository to allow `sslmode=disable` only when an explicit constructor call targets `localhost`, `127.0.0.1`, or `::1`. `from_environment()` still uses `sslmode=require`.
 - Corrected PostgreSQL integration fixtures to use loopback-only no-TLS and added unit coverage that rejects SSL downgrade for non-loopback hosts and confirms environment configuration remains TLS-required.
 - A fresh full M1 CI run on the corrected commit is pending; M1 remains open until it passes.
+
+### 2027-01-01 — M1 hotfix documentation
+
+- Added `docs/M1_HOTFIX.md` describing the confirmed root cause, forward-only migration, SQLite compatibility path, PostgreSQL adapter changes, regression coverage, CI strategy, prior failed-run diagnosis, and explicit hosted-service safety boundary.
+- Current M1 acceptance run is workflow [53020891265](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53020891265) on commit `583361bdf86a7d3619aefd4a7fdcd7ca6621f234`; it is still in progress. No M1 completion claim is made.
