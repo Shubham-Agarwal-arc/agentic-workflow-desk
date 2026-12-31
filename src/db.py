@@ -59,6 +59,8 @@ def conn() -> Iterator[sqlite3.Connection]:
     try:
         # Match PostgreSQL foreign-key enforcement for local regression coverage.
         connection.execute("PRAGMA foreign_keys = ON")
+        # Keep the legacy-table rebuild atomic, including its DDL.
+        connection.execute("BEGIN")
         connection.execute(
             """CREATE TABLE IF NOT EXISTS tickets (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
