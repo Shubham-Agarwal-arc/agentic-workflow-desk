@@ -18,6 +18,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: m1-postgres-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   postgres-regression:
     name: Reproduce legacy FK defect, migrate, and run repository tests
