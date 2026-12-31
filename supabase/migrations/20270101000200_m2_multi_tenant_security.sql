@@ -27,15 +27,23 @@ $$;
 DROP TABLE IF EXISTS public.ticket_audit_events;
 DROP TABLE IF EXISTS public.tickets;
 
-DO $$
+DO $
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'app_api') THEN
     CREATE ROLE app_api LOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT;
   ELSE
-    ALTER ROLE app_api LOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT;
+    -- Never try to demote an unexpected privileged role from a migration
+    -- connection that may have CREATEROLE but is not a true superuser.
+    IF EXISTS (
+      SELECT 1 FROM pg_catalog.pg_roles
+      WHERE rolname = 'app_api' AND (rolsuper OR rolbypassrls)
+    ) THEN
+      RAISE EXCEPTION 'Existing app_api role is privileged; resolve it manually before M2';
+    END IF;
+    ALTER ROLE app_api LOGIN NOINHERIT;
   END IF;
 END
-$$;
+$;
 
 CREATE SCHEMA IF NOT EXISTS app;
 REVOKE ALL ON SCHEMA app FROM PUBLIC, anon, authenticated;

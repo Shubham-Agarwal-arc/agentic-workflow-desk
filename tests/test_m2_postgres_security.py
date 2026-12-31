@@ -43,8 +43,7 @@ def tenant_db():
     with psycopg.connect(admin_url, autocommit=True) as admin:
         admin.execute(
             sql.SQL(
-                "ALTER ROLE app_api WITH LOGIN NOSUPERUSER NOBYPASSRLS "
-                "NOINHERIT PASSWORD {}"
+                "ALTER ROLE app_api PASSWORD {}"
             ).format(sql.Literal(password))
         )
 
