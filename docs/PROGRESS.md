@@ -5,7 +5,7 @@
 **Repository:** `Shubham-Agarwal-arc/agentic-workflow-desk`  
 **Working branch:** `product/v1`  
 **Base snapshot:** `project/bootstrap` at `25c624d10cf5c64a7b04882882fae62ec19f6bd6`  
-**Overall status:** M0 baseline audit complete; M1 hotfix is next. Production readiness not established.
+**Overall status:** M0 complete; M1 hotfix and PostgreSQL regression coverage in progress. Production readiness not established.
 
 > This file is the living execution ledger. Update it after every meaningful task, record evidence, and resume from the first unfinished item. A checkbox is complete only when its stated evidence exists. Tests must pass; code presence alone is not completion.
 
@@ -91,9 +91,9 @@
 
 ## 4. Milestone M1 — Hotfix and PostgreSQL integration tests
 
-**Status: ⏳ NOT STARTED**
+**Status: 🔄 IN PROGRESS**
 
-- [ ] Reproduce the missing-ticket audit foreign-key defect in SQLite and PostgreSQL.
+- [ ] Reproduce the legacy missing-ticket audit foreign-key rejection in SQLite and PostgreSQL.
 - [ ] Design the audit lookup reference so logging a missing record never violates a foreign key; follow the specification's plain-text `target_id` design for the new audit event model.
 - [ ] Preserve immutable migration history; add a forward-only migration rather than editing an applied migration.
 - [ ] Ensure a failed ticket lookup still emits a safe audit event without leaking ticket contents.
@@ -376,7 +376,7 @@
 - Confirmed current app remains a single-user prototype and found the missing-ticket audit FK defect.
 - No application source code changed, no hosted database modified, and no deployment performed.
 - **M0 closeout:** recovered and committed the full dossier and specification; local Supabase clean replay and schema assertions passed; Gitleaks full-history scan passed; frontend lint/type-check/build passed; Python baseline passed (63 passed, 1 skipped, 6 deselected); Firestore emulator selection passed (2 passed, 69 deselected). Discrepancy register committed in `docs/M0_AUDIT.md`. No hosted DB/service was changed and no production deployment or merge was performed.
-- **Next exact action:** begin M1 by reproducing and fixing the missing-ticket audit foreign-key defect with forward-only migration and PostgreSQL integration tests.
+- **Next exact action:** implement a forward-only audit `target_id` migration and repository changes; add SQLite legacy-schema migration tests and PostgreSQL integration tests; verify the migration against a disposable local Supabase stack.
 
 ### Future log entry template
 
@@ -389,3 +389,11 @@ For each task performed, append:
 - **Commit / CI evidence:**
 - **Remaining blockers:**
 - **Checklist items changed:**
+
+### 2027-01-01 — M1 started: source review and defect confirmation
+
+- Confirmed branch HEAD `aaa465a5857c5fd43a4588c20d3a40f042912f14`; M0 tracker and audit report are present.
+- Re-read M1 acceptance criteria and inspected `src/supabase_repository.py`, `src/db.py`, both existing immutable SQL migrations, repository tests, Supabase local config, and the M0 validation workflow.
+- Confirmed the concrete defect: `get_ticket_for_user()` writes a caller-supplied `ticket_id` into `ticket_audit_events.ticket_id` even when no matching owned ticket exists; the existing PostgreSQL FK rejects the insert. The SQLite schema did not enforce the FK, so it failed to model this production behavior.
+- Design selected: add a forward-only migration that backfills and replaces the audit FK column with nullable plain-text `target_id`; preserve actor in `subject`, and preserve historical numeric targets as text. Migrate existing SQLite files without dropping audit history, and turn on SQLite FK enforcement for the legacy reproduction test.
+- No hosted database or deployment has been touched.
