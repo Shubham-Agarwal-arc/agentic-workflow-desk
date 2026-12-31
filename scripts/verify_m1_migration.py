@@ -105,14 +105,79 @@ def assert_migrated_schema() -> None:
     print("PASS: target_id type, FK removal, index, RLS, migration ledger, and audit backfill")
 
 
+
+
+def assert_clean_database() -> None:
+    with connect() as connection:
+        tables = connection.execute(
+            """SELECT table_name FROM information_schema.tables
+               WHERE table_schema = 'public'
+                 AND table_name IN ('tickets', 'ticket_audit_events')"""
+        ).fetchall()
+        if {row[0] for row in tables} != {"tickets", "ticket_audit_events"}:
+            raise AssertionError("Expected tickets and ticket_audit_events tables")
+
+        for table in ("tickets", "ticket_audit_events"):
+            rls = connection.execute(
+                """SELECT relrowsecurity FROM pg_class
+                   WHERE oid = %s::regclass""",
+                (f"public.{table}",),
+            ).fetchone()
+            if rls is None or not rls[0]:
+                raise AssertionError(f"RLS is not enabled on public.{table}")
+
+        indexes = {
+            row[0] for row in connection.execute(
+                """SELECT indexname FROM pg_indexes
+                   WHERE schemaname = 'public'"""
+            ).fetchall()
+        }
+        for required in (
+            "tickets_user_id_desc_idx",
+            "ticket_audit_events_created_at_idx",
+            "ticket_audit_events_target_id_idx",
+        ):
+            if required not in indexes:
+                raise AssertionError(f"Required index is missing: {required}")
+
+        columns = connection.execute(
+            """SELECT column_name, data_type
+               FROM information_schema.columns
+               WHERE table_schema = 'public'
+                 AND table_name = 'ticket_audit_events'"""
+        ).fetchall()
+        column_types = {name: data_type for name, data_type in columns}
+        if column_types.get("target_id") != "text" or "ticket_id" in column_types:
+            raise AssertionError("Audit table does not match the M1 target_id schema")
+
+        migration_count = connection.execute(
+            """SELECT count(*) FROM supabase_migrations.schema_migrations
+               WHERE version IN ('20261226144207', '20261226144223', '20270101000100')"""
+        ).fetchone()[0]
+        if migration_count != 3:
+            raise AssertionError(f"Expected all 3 migrations, found {migration_count}")
+
+        ticket_count = connection.execute("SELECT count(*) FROM public.tickets").fetchone()[0]
+        audit_count = connection.execute(
+            "SELECT count(*) FROM public.ticket_audit_events"
+        ).fetchone()[0]
+        if ticket_count != 0 or audit_count != 0:
+            raise AssertionError(
+                f"Fresh local database must be empty; tickets={ticket_count}, audit={audit_count}"
+            )
+
+    print("PASS: clean M1 schema, RLS, indexes, migration ledger, and empty tables")
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("reproduce-legacy", "assert-migrated"))
+    parser.add_argument("mode", choices=("reproduce-legacy", "assert-migrated", "assert-empty"))
     args = parser.parse_args()
     if args.mode == "reproduce-legacy":
         reproduce_legacy_fk()
-    else:
+    elif args.mode == "assert-migrated":
         assert_migrated_schema()
+    else:
+        assert_clean_database()
 
 
 if __name__ == "__main__":
