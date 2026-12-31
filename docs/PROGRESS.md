@@ -91,11 +91,11 @@
 
 ## 4. Milestone M1 — Hotfix and PostgreSQL integration tests
 
-**Status: 🔄 IN PROGRESS**
+**Status: 🔄 IN PROGRESS — implementation committed; CI verification pending**
 
 - [ ] Reproduce the legacy missing-ticket audit foreign-key rejection in SQLite and PostgreSQL.
-- [ ] Design the audit lookup reference so logging a missing record never violates a foreign key; follow the specification's plain-text `target_id` design for the new audit event model.
-- [ ] Preserve immutable migration history; add a forward-only migration rather than editing an applied migration.
+- [x] Design the audit lookup reference as nullable plain-text `target_id`; keep actor identity in `subject`, so a failed lookup can always be audited.
+- [x] Preserve immutable migration history; add `20270101000100_fix_ticket_audit_target_id.sql` as a forward-only migration. Existing migrations were not edited.
 - [ ] Ensure a failed ticket lookup still emits a safe audit event without leaking ticket contents.
 - [ ] Add PostgreSQL integration tests for an owned ticket, an unowned ticket, and a missing ticket.
 - [ ] Assert that an unowned lookup returns the correct non-disclosing result and that missing lookup audit logging succeeds.
@@ -397,3 +397,15 @@ For each task performed, append:
 - Confirmed the concrete defect: `get_ticket_for_user()` writes a caller-supplied `ticket_id` into `ticket_audit_events.ticket_id` even when no matching owned ticket exists; the existing PostgreSQL FK rejects the insert. The SQLite schema did not enforce the FK, so it failed to model this production behavior.
 - Design selected: add a forward-only migration that backfills and replaces the audit FK column with nullable plain-text `target_id`; preserve actor in `subject`, and preserve historical numeric targets as text. Migrate existing SQLite files without dropping audit history, and turn on SQLite FK enforcement for the legacy reproduction test.
 - No hosted database or deployment has been touched.
+
+
+### 2027-01-01 — M1 implementation and regression coverage committed (verification pending)
+
+- Added forward-only migration `supabase/migrations/20270101000100_fix_ticket_audit_target_id.sql`: backfill previous ticket IDs as text, remove the audit FK column, add nullable `target_id`, enforce a bounded target length, and add a target index. RLS is preserved.
+- Updated PostgreSQL repository writes and audit reads to use `target_id`; actor remains in `subject`. Existing ticket response contracts are unchanged.
+- Updated SQLite storage to enable FK enforcement, migrate legacy SQLite audit tables without losing events, and use the same `target_id` event contract.
+- Added SQLite tests that reproduce a legacy FK rejection with enforcement on, then verify the upgrade preserves the historical event and allows a missing-ticket lookup to be audited.
+- Added loopback-only PostgreSQL integration tests for owned, unowned and missing IDs, audit schema/FK shape, and transaction rollback when audit insertion fails. Tests skip rather than infer a database URL; they explicitly reject non-loopback hosts.
+- Added a dedicated M1 CI workflow: reset to legacy migrations, reproduce the old PostgreSQL FK failure, seed a pre-migration audit event, apply the pending migration without resetting data, assert backfill/schema/history, and run the broader non-live-LLM test suite against local Supabase/PostgreSQL.
+- No hosted Supabase connection, production migration, deployment, or main-branch merge was performed.
+- **Pending:** CI must prove CLI migration application, data backfill, PostgreSQL tests, SQLite regression tests, and the full non-live-LLM regression suite before M1 can close.
