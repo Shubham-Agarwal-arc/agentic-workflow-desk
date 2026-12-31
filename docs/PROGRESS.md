@@ -5,7 +5,7 @@
 **Repository:** `Shubham-Agarwal-arc/agentic-workflow-desk`  
 **Working branch:** `product/v1`  
 **Base snapshot:** `project/bootstrap` at `25c624d10cf5c64a7b04882882fae62ec19f6bd6`  
-**Overall status:** M0 complete; M1 hotfix and PostgreSQL regression coverage in progress. Production readiness not established.
+**Overall status:** M0 and M1 complete; M2 multi-tenant schema and database security is next. Production readiness not established.
 
 > This file is the living execution ledger. Update it after every meaningful task, record evidence, and resume from the first unfinished item. A checkbox is complete only when its stated evidence exists. Tests must pass; code presence alone is not completion.
 
@@ -91,18 +91,20 @@
 
 ## 4. Milestone M1 — Hotfix and PostgreSQL integration tests
 
-**Status: 🔄 IN PROGRESS — implementation committed; CI verification pending**
+**Status: ✅ COMPLETE — PostgreSQL/SQLite regression and migration acceptance passed**
 
-- [ ] Reproduce the legacy missing-ticket audit foreign-key rejection in SQLite and PostgreSQL.
+**Evidence:** [M1 hotfix report](M1_HOTFIX.md) · [Passing PostgreSQL acceptance run #53022194697](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53022194697)
+
+- [x] Reproduce the legacy missing-ticket audit foreign-key rejection in SQLite and PostgreSQL.
 - [x] Design the audit lookup reference as nullable plain-text `target_id`; keep actor identity in `subject`, so a failed lookup can always be audited.
 - [x] Preserve immutable migration history; add `20270101000100_fix_ticket_audit_target_id.sql` as a forward-only migration. Existing migrations were not edited.
-- [ ] Ensure a failed ticket lookup still emits a safe audit event without leaking ticket contents.
-- [ ] Add PostgreSQL integration tests for an owned ticket, an unowned ticket, and a missing ticket.
-- [ ] Assert that an unowned lookup returns the correct non-disclosing result and that missing lookup audit logging succeeds.
-- [ ] Verify transaction rollback behavior and foreign-key constraints.
-- [ ] Run the complete relevant SQLite and PostgreSQL test suites.
-- [ ] M1 acceptance: all owned, unowned, and missing-ID behaviors pass; no audit FK exception; no test weakened.
-- [ ] Commit M1 only after tests pass.
+- [x] Ensure a failed ticket lookup still emits a safe audit event without leaking ticket contents.
+- [x] Add PostgreSQL integration tests for an owned ticket, an unowned ticket, and a missing ticket.
+- [x] Assert that an unowned lookup returns the correct non-disclosing result and that missing lookup audit logging succeeds.
+- [x] Verify transaction rollback behavior and foreign-key constraints.
+- [x] Run the complete relevant SQLite and PostgreSQL test suites.
+- [x] M1 acceptance: all owned, unowned, and missing-ID behaviors pass; no audit FK exception; no test weakened.
+- [x] Commit M1 only after tests pass.
 
 ## 5. Milestone M2 — Multi-organization tenancy and database security
 
@@ -377,6 +379,17 @@
 - No application source code changed, no hosted database modified, and no deployment performed.
 - **M0 closeout:** recovered and committed the full dossier and specification; local Supabase clean replay and schema assertions passed; Gitleaks full-history scan passed; frontend lint/type-check/build passed; Python baseline passed (63 passed, 1 skipped, 6 deselected); Firestore emulator selection passed (2 passed, 69 deselected). Discrepancy register committed in `docs/M0_AUDIT.md`. No hosted DB/service was changed and no production deployment or merge was performed.
 - **Next exact action:** implement a forward-only audit `target_id` migration and repository changes; add SQLite legacy-schema migration tests and PostgreSQL integration tests; verify the migration against a disposable local Supabase stack.
+
+
+### 2027-01-01 — M1 acceptance and closeout
+
+- Final M1 PostgreSQL regression workflow [#53022194697](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53022194697) completed **success** on branch `product/v1` at code/test head `020852ae2c06eadc75733abd2301b5184d0b850a`.
+- The workflow reset to the original migrations, reproduced the prior missing-ticket FK failure, inserted a real ticket and audit event, applied the M1 migration with `supabase migration up --local` without resetting the database, and passed assertions for text target_id, legacy ticket_id removal, no resource FK, target index, RLS, all three migration versions and historical audit backfill.
+- SQLite/PostgreSQL/non-live-LLM test run: **74 passed, 1 skipped, 6 deselected in 8.85s**. Local Supabase cleanup passed.
+- Added explicit SQLite failure-injection coverage for rollback of the schema rebuild, in addition to missing-ticket FK reproduction and ticket/audit write rollback. This test was included in the passing run.
+- Added `docs/M1_HOTFIX.md` and updated the checklist. No tests/security controls were weakened; no existing migration was edited.
+- No hosted Supabase migration, production/preview deployment, merge to `main`, or hosted service change was performed.
+- **Next exact action:** begin M2 with organization/membership/role schema, tenant constraints, RLS policy design and app_api role on isolated local Supabase only.
 
 ### Future log entry template
 
