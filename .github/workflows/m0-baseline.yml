@@ -125,15 +125,32 @@ jobs:
             END IF;
             IF NOT EXISTS (
               SELECT 1 FROM pg_indexes
-              WHERE schemaname = 'public' AND indexname = 'ticket_audit_events_ticket_id_idx'
+              WHERE schemaname = 'public' AND indexname = 'ticket_audit_events_target_id_idx'
             ) THEN
-              RAISE EXCEPTION 'ticket_audit_events_ticket_id_idx is missing';
+              RAISE EXCEPTION 'ticket_audit_events_target_id_idx is missing';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public'
+                AND table_name = 'ticket_audit_events'
+                AND column_name = 'target_id'
+                AND data_type = 'text'
+            ) THEN
+              RAISE EXCEPTION 'ticket_audit_events.target_id text column is missing';
+            END IF;
+            IF EXISTS (
+              SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public'
+                AND table_name = 'ticket_audit_events'
+                AND column_name = 'ticket_id'
+            ) THEN
+              RAISE EXCEPTION 'Legacy ticket_id audit column still exists';
             END IF;
             SELECT count(*) INTO applied_migrations
             FROM supabase_migrations.schema_migrations
-            WHERE version IN ('20261226144207', '20261226144223');
-            IF applied_migrations <> 2 THEN
-              RAISE EXCEPTION 'Expected 2 tracked migrations, found %', applied_migrations;
+            WHERE version IN ('20261226144207', '20261226144223', '20270101000100');
+            IF applied_migrations <> 3 THEN
+              RAISE EXCEPTION 'Expected 3 tracked migrations, found %', applied_migrations;
             END IF;
             IF (SELECT count(*) FROM public.tickets) <> 0 THEN
               RAISE EXCEPTION 'tickets must be empty in the fresh baseline database';
