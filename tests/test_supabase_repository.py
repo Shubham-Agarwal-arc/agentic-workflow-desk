@@ -22,3 +22,11 @@ def test_missing_database_url_fails_closed(monkeypatch):
     monkeypatch.delenv("SUPABASE_DB_URL",raising=False)
     with pytest.raises(RuntimeError,match="SUPABASE_DB_URL"):
         SupabaseTicketRepository.from_environment()
+
+
+def test_ssl_cannot_be_disabled_for_a_non_loopback_database():
+    with pytest.raises(RuntimeError, match="loopback"):
+        SupabaseTicketRepository(
+            "postgresql://test-user:test-password@db.example.test:5432/postgres",
+            sslmode="disable",
+        )
