@@ -108,10 +108,13 @@
 
 ## 5. Milestone M2 — Multi-organization tenancy and database security
 
-**Status: ⏳ NOT STARTED**
+**Status: 🔄 IN PROGRESS — schema and security tests drafted; local CI validation pending**
 
 ### Schema and constraints
 
+- [x] Draft a forward-only M2 migration with a zero-row guard for both legacy prototype tables; no existing migration was edited.
+- [x] Draft tenant tables, composite foreign keys, app_api role, transaction-local identity helpers, least-privilege grants and FORCE RLS policies.
+- [x] Add a serialized last-active-owner guard and requester ticket-content update guard.
 - [ ] Verify the reported zero-row state before any replacement of legacy tables in the target test database.
 - [ ] Add organizations, profiles, memberships, invitations, conversations, messages, pending actions, tickets, ticket comments, KB documents, KB chunks, idempotency keys, audit events, daily usage, and email outbox tables.
 - [ ] Add `org_id` to every tenant-owned row.
@@ -121,6 +124,8 @@
 
 ### Roles, grants, RLS, and connection handling
 
+- [x] Draft a bounded psycopg pool with transaction-local user/org context and prepared statements disabled for transaction pooling.
+- [x] Draft app_api PostgreSQL tests for two organizations, cross-tenant FKs, invitation email binding, owner protection, and pool reuse.
 - [ ] Create the dedicated `app_api` login role with `NOSUPERUSER NOBYPASSRLS`; ownership and migration authority stay separate.
 - [ ] Create the narrowly scoped identity/organization context helpers and safe membership-role lookup.
 - [ ] Enable RLS on every tenant table.
@@ -476,3 +481,13 @@ For each task performed, append:
 - The clean-reset M0 workflow successfully started local Supabase and applied all three migrations, but the Python verifier failed at import because that job did not install psycopg.
 - Added Python 3.11 setup and `requirements.supabase.txt` installation to the M0 local database job. The M1 job already installs the same dependency.
 - The schema/migration itself passed reset; only the verifier process lacked its driver. A fresh M0 run is triggered by the workflow change.
+
+
+### 2027-01-01 — M2 implementation draft resumed
+
+- Recovered the M2 draft blobs from the previous session and confirmed they were not committed to `product/v1`.
+- Reviewed the original bootstrap and M1 migrations before extending the schema. The M2 migration retains a zero-row guard and replaces only the empty prototype tables.
+- Strengthened the implementation with composite organization-scoped references for audit actors and usage users, a serialized last-owner guard, and requester ticket-content update protection.
+- Updated CI orchestration so the M0 clean rebuild validates the latest M2 schema, the M1 workflow isolates its original three-migration chain, and M2 has a dedicated disposable local Supabase job.
+- **Validation status:** implementation remains in progress. No M2 CI result is claimed yet. No hosted Supabase database, production deployment, or `main` branch has been changed.
+- **Next exact action:** run M2, M1 and M0 workflows against disposable local Supabase stacks and fix any failures before accepting M2.

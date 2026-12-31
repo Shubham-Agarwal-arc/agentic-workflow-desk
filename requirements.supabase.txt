@@ -1,2 +1,3 @@
-# Optional Supabase Postgres driver for hosted deployments.
+# Optional Supabase/PostgreSQL runtime and local integration-test dependencies.
 psycopg[binary]>=3.2,<4
+psycopg-pool>=3.2,<4

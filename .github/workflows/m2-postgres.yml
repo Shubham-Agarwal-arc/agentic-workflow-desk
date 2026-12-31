@@ -1,0 +1,85 @@
+name: M2 tenant isolation and database security
+
+on:
+  push:
+    branches: ["product/**"]
+    paths:
+      - "supabase/migrations/**"
+      - "supabase/config.jsonc"
+      - "tests/test_m2_postgres_security.py"
+      - "src/tenant_db.py"
+      - "scripts/verify_m2_migration.py"
+      - "requirements.supabase.txt"
+      - "pytest.ini"
+      - ".github/workflows/m2-postgres.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m2-postgres-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tenant-security:
+    name: Preflight, migrate, and test as app_api
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - uses: supabase/setup-cli@v3
+        id: setup-cli
+        with:
+          version: "3.8.0"
+
+      - name: Install project and local PostgreSQL test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --require-hashes -r requirements.txt
+          python -m pip install -r requirements.supabase.txt
+
+      - name: Validate local Supabase CLI
+        run: |
+          supabase --version
+          supabase db reset --help
+          supabase migration up --help
+
+      - name: Start disposable local Supabase stack
+        run: |
+          supabase start -x gotrue,imgproxy,realtime,storage-api,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      - name: Replay only the prior bootstrap and M1 migrations
+        run: |
+          supabase db reset --last 1
+          supabase migration list
+
+      - name: Prove legacy tables are empty before replacement
+        env:
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: python -m scripts.verify_m2_migration preflight-empty
+
+      - name: Apply the single pending M2 forward migration
+        run: |
+          supabase migration up --local
+          supabase migration list
+
+      - name: Verify schema, role, grants, RLS and migration history
+        env:
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: python -m scripts.verify_m2_migration assert-schema
+
+      - name: Test tenant isolation and security using the real app_api login role
+        env:
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: pytest -q -m m2_security
+
+      - name: Stop local Supabase stack
+        if: always() && steps.setup-cli.outcome == 'success'
+        run: supabase stop --no-backup

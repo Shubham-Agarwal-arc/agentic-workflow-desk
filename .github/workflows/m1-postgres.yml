@@ -59,6 +59,11 @@ jobs:
         run: |
           supabase start -x gotrue,imgproxy,realtime,storage-api,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 
+      - name: Isolate the three-migration M1 chain
+        run: |
+          mkdir -p /tmp/awd-m2
+          mv supabase/migrations/20270101000200_m2_multi_tenant_security.sql /tmp/awd-m2/
+
       - name: Apply only the legacy migrations
         env:
           PGPASSWORD: postgres
@@ -84,7 +89,7 @@ jobs:
       - name: Run SQLite, PostgreSQL, and all non-live-LLM regression tests
         env:
           AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: pytest -q -m "not llm and not firestore_integration"
+        run: pytest -q -m "not llm and not firestore_integration and not m2_security"
 
       - name: Stop local Supabase stack
         if: always() && steps.setup-cli.outcome == 'success'

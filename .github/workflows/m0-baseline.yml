@@ -104,7 +104,7 @@ jobs:
       - name: Verify migrated schema, security flags, indexes and empty baseline
         env:
           AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: python -m scripts.verify_m1_migration assert-empty
+        run: python -m scripts.verify_m2_migration assert-schema
 
       - name: Stop local Supabase stack
         if: always() && steps.setup-cli.outcome == 'success'

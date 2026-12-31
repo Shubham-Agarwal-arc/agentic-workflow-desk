@@ -1,0 +1,605 @@
+"""Local PostgreSQL tests for M2 tenant isolation and least-privilege security."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import secrets
+import uuid
+from contextlib import contextmanager
+from datetime import date
+from urllib.parse import urlparse
+
+import psycopg
+import pytest
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
+from psycopg.rows import dict_row
+
+
+pytestmark = [pytest.mark.m2_security, pytest.mark.postgres_integration]
+
+
+def _admin_url() -> str:
+    value = os.getenv("AWD_TEST_DATABASE_URL", "").strip()
+    if not value:
+        pytest.skip("AWD_TEST_DATABASE_URL is required for M2 PostgreSQL tests")
+    if urlparse(value).hostname not in {"localhost", "127.0.0.1", "::1"}:
+        pytest.fail("M2 tests refuse to connect to a non-loopback database")
+    return value
+
+
+@pytest.fixture(scope="module")
+def tenant_db():
+    admin_url = _admin_url()
+    password = secrets.token_urlsafe(32)
+
+    # A random, per-test-run credential is never printed or persisted. The
+    # migration deliberately leaves app_api without a configured password;
+    # deployment credentials are a separate human-managed handoff item.
+    with psycopg.connect(admin_url, autocommit=True) as admin:
+        admin.execute(
+            sql.SQL(
+                "ALTER ROLE app_api WITH LOGIN NOSUPERUSER NOBYPASSRLS "
+                "NOINHERIT PASSWORD {}"
+            ).format(sql.Literal(password))
+        )
+
+    app_url = make_conninfo(admin_url, user="app_api", password=password)
+    ids = {
+        "org_a": uuid.uuid4(),
+        "org_b": uuid.uuid4(),
+        "requester": uuid.uuid4(),
+        "agent": uuid.uuid4(),
+        "admin": uuid.uuid4(),
+        "owner_a": uuid.uuid4(),
+        "owner_b": uuid.uuid4(),
+        "invitee": uuid.uuid4(),
+        "new_org_user": uuid.uuid4(),
+        "conversation_a": uuid.uuid4(),
+        "conversation_b": uuid.uuid4(),
+        "ticket_a": uuid.uuid4(),
+        "ticket_b": uuid.uuid4(),
+        "doc_published": uuid.uuid4(),
+        "doc_draft": uuid.uuid4(),
+        "doc_b": uuid.uuid4(),
+        "invite_hash": hashlib.sha256(b"m2-one-time-invitation").hexdigest(),
+    }
+    ids["slug_a"] = f"m2-a-{uuid.uuid4().hex[:12]}"
+    ids["slug_b"] = f"m2-b-{uuid.uuid4().hex[:12]}"
+    ids["slug_new"] = f"m2-new-{uuid.uuid4().hex[:12]}"
+
+    users = {
+        "requester": "requester@m2.example.test",
+        "agent": "agent@m2.example.test",
+        "admin": "admin@m2.example.test",
+        "owner_a": "owner-a@m2.example.test",
+        "owner_b": "owner-b@m2.example.test",
+        "invitee": "invitee@m2.example.test",
+        "new_org_user": "new-org@m2.example.test",
+    }
+
+    with psycopg.connect(admin_url) as admin:
+        for key, email in users.items():
+            admin.execute(
+                """INSERT INTO auth.users
+                   (id, aud, role, email, email_confirmed_at, created_at, updated_at)
+                   VALUES (%s, 'authenticated', 'authenticated', %s, now(), now(), now())
+                   ON CONFLICT (id) DO NOTHING""",
+                (ids[key], email),
+            )
+            admin.execute(
+                """INSERT INTO public.profiles(user_id, display_name)
+                   VALUES (%s, %s) ON CONFLICT (user_id) DO NOTHING""",
+                (ids[key], key.replace("_", " ").title()),
+            )
+
+        admin.execute(
+            """INSERT INTO public.organizations(id, name, slug)
+               VALUES (%s, 'M2 Alpha', %s), (%s, 'M2 Beta', %s)""",
+            (ids["org_a"], ids["slug_a"], ids["org_b"], ids["slug_b"]),
+        )
+        admin.executemany(
+            """INSERT INTO public.memberships(org_id, user_id, role, status)
+               VALUES (%s, %s, %s, 'active')""",
+            [
+                (ids["org_a"], ids["requester"], "requester"),
+                (ids["org_a"], ids["agent"], "agent"),
+                (ids["org_a"], ids["admin"], "admin"),
+                (ids["org_a"], ids["owner_a"], "owner"),
+                (ids["org_b"], ids["owner_b"], "owner"),
+            ],
+        )
+        admin.execute(
+            """INSERT INTO public.invitations
+               (org_id, email, role, token_hash, created_by, expires_at)
+               VALUES (%s, %s, 'agent', %s, %s, now() + interval '7 days')""",
+            (
+                ids["org_a"],
+                users["invitee"],
+                ids["invite_hash"],
+                ids["admin"],
+            ),
+        )
+        admin.execute(
+            """INSERT INTO public.invitations
+               (org_id, email, role, token_hash, created_by, expires_at)
+               VALUES (%s, 'beta-invite@m2.example.test', 'requester', %s, %s,
+                       now() + interval '7 days')""",
+            (ids["org_b"], hashlib.sha256(b"m2-beta-invite").hexdigest(), ids["owner_b"]),
+        )
+        admin.execute(
+            """INSERT INTO public.conversations(id, org_id, user_id, title)
+               VALUES (%s, %s, %s, 'Alpha conversation'),
+                      (%s, %s, %s, 'Beta conversation')""",
+            (
+                ids["conversation_a"], ids["org_a"], ids["requester"],
+                ids["conversation_b"], ids["org_b"], ids["owner_b"],
+            ),
+        )
+        admin.executemany(
+            """INSERT INTO public.messages(org_id, conversation_id, user_id, role, content)
+               VALUES (%s, %s, %s, %s, %s)""",
+            [
+                (ids["org_a"], ids["conversation_a"], ids["requester"], "user", "VPN issue"),
+                (ids["org_a"], ids["conversation_a"], ids["requester"], "assistant", "Try the VPN guide."),
+                (ids["org_b"], ids["conversation_b"], ids["owner_b"], "user", "Beta secret"),
+            ],
+        )
+        admin.execute(
+            """INSERT INTO public.pending_actions
+               (org_id, user_id, conversation_id, type, payload, expires_at)
+               VALUES (%s, %s, %s, 'draft_ticket', '{"title":"VPN"}'::jsonb,
+                       now() + interval '15 minutes')""",
+            (ids["org_a"], ids["requester"], ids["conversation_a"]),
+        )
+        admin.execute(
+            """INSERT INTO public.pending_actions
+               (org_id, user_id, conversation_id, type, payload, expires_at)
+               VALUES (%s, %s, %s, 'draft_ticket', '{"title":"Beta"}'::jsonb,
+                       now() + interval '15 minutes')""",
+            (ids["org_b"], ids["owner_b"], ids["conversation_b"]),
+        )
+        admin.executemany(
+            """INSERT INTO public.tickets
+               (id, org_id, number, requester_id, title, description, priority, status)
+               VALUES (%s, %s, 1, %s, %s, 'Private issue details', 'medium', 'open')""",
+            [
+                (ids["ticket_a"], ids["org_a"], ids["requester"], "Alpha ticket"),
+                (ids["ticket_b"], ids["org_b"], ids["owner_b"], "Beta ticket"),
+            ],
+        )
+        admin.executemany(
+            """INSERT INTO public.ticket_comments
+               (org_id, ticket_id, author_id, body, internal)
+               VALUES (%s, %s, %s, %s, %s)""",
+            [
+                (ids["org_a"], ids["ticket_a"], ids["requester"], "Public update", False),
+                (ids["org_a"], ids["ticket_a"], ids["agent"], "Internal note", True),
+                (ids["org_b"], ids["ticket_b"], ids["owner_b"], "Beta note", False),
+            ],
+        )
+        admin.executemany(
+            """INSERT INTO public.kb_documents(id, org_id, title, owner_id, status)
+               VALUES (%s, %s, %s, %s, %s)""",
+            [
+                (ids["doc_published"], ids["org_a"], "Published guide", ids["admin"], "published"),
+                (ids["doc_draft"], ids["org_a"], "Draft guide", ids["admin"], "draft"),
+                (ids["doc_b"], ids["org_b"], "Beta guide", ids["owner_b"], "published"),
+            ],
+        )
+        zero_vector = "[" + ",".join(["0"] * 384) + "]"
+        admin.executemany(
+            """INSERT INTO public.kb_chunks
+               (org_id, document_id, version, ordinal, content, embedding, tsv)
+               VALUES (%s, %s, 1, 0, %s, %s::extensions.vector, 'vpn'::tsvector)""",
+            [
+                (ids["org_a"], ids["doc_published"], "Published passage", zero_vector),
+                (ids["org_a"], ids["doc_draft"], "Draft passage", zero_vector),
+                (ids["org_b"], ids["doc_b"], "Beta private passage", zero_vector),
+            ],
+        )
+        admin.execute(
+            """INSERT INTO public.idempotency_keys
+               (org_id, user_id, key, request_hash, expires_at)
+               VALUES (%s, %s, 'm2-key', %s, now() + interval '1 day')""",
+            (ids["org_a"], ids["requester"], hashlib.sha256(b"m2-request").hexdigest()),
+        )
+        admin.executemany(
+            """INSERT INTO public.idempotency_keys
+               (org_id, user_id, key, request_hash, expires_at)
+               VALUES (%s, %s, %s, %s, now() + interval '1 day')""",
+            [
+                (ids["org_b"], ids["owner_b"], "beta-key", hashlib.sha256(b"beta-request").hexdigest()),
+            ],
+        )
+        admin.executemany(
+            """INSERT INTO public.audit_events
+               (org_id, actor_id, action, target_type, target_id, outcome)
+               VALUES (%s, %s, 'ticket.read', 'ticket', %s, 'success')""",
+            [
+                (ids["org_a"], ids["requester"], "missing-ticket-123"),
+                (ids["org_b"], ids["owner_b"], "beta-ticket-2"),
+            ],
+        )
+        admin.execute(
+            """INSERT INTO public.usage_daily
+               (org_id, user_id, day, requests, input_tokens, output_tokens)
+               VALUES (%s, %s, %s, 2, 30, 40)""",
+            (ids["org_a"], ids["requester"], date.today()),
+        )
+        admin.execute(
+            """INSERT INTO public.usage_daily
+               (org_id, user_id, day, requests, input_tokens, output_tokens)
+               VALUES (%s, %s, %s, 1, 10, 12)""",
+            (ids["org_b"], ids["owner_b"], date.today()),
+        )
+        admin.executemany(
+            """INSERT INTO public.email_outbox
+               (org_id, to_user_id, to_email, template, payload)
+               VALUES (%s, %s, %s, 'ticket_created', '{}'::jsonb)""",
+            [
+                (ids["org_a"], ids["agent"], users["agent"]),
+                (ids["org_b"], ids["owner_b"], users["owner_b"]),
+            ],
+        )
+
+    return {"admin_url": admin_url, "app_url": app_url, "ids": ids, "users": users}
+
+
+@contextmanager
+def _api(tenant_db, user_id, org_id):
+    conn = psycopg.connect(tenant_db["app_url"], row_factory=dict_row)
+    try:
+        conn.execute(
+            """SELECT set_config('app.user_id', %s, true),
+                      set_config('app.org_id', %s, true)""",
+            (str(user_id), "" if org_id is None else str(org_id)),
+        )
+        yield conn
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def _count(conn, table: str) -> int:
+    return conn.execute(f"SELECT count(*) AS n FROM public.{table}").fetchone()["n"]
+
+
+def test_app_api_is_a_non_owner_non_bypass_role_and_all_tenant_tables_force_rls(tenant_db):
+    with psycopg.connect(tenant_db["app_url"], row_factory=dict_row) as conn:
+        role = conn.execute(
+            """SELECT current_user,
+                      (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS superuser,
+                      (SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user) AS bypassrls"""
+        ).fetchone()
+        assert role == {"current_user": "app_api", "superuser": False, "bypassrls": False}
+
+        tables = [
+            "organizations", "profiles", "memberships", "invitations", "conversations", "messages",
+            "pending_actions", "tickets", "ticket_comments", "kb_documents", "kb_chunks",
+            "idempotency_keys", "audit_events", "usage_daily", "email_outbox",
+        ]
+        rows = conn.execute(
+            """SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
+                      pg_catalog.pg_get_userbyid(c.relowner) AS owner
+               FROM pg_catalog.pg_class c
+               WHERE c.relnamespace = 'public'::regnamespace
+                 AND c.relname = ANY(%s)""",
+            (tables,),
+        ).fetchall()
+        assert {r["relname"] for r in rows} == set(tables)
+        assert all(r["relrowsecurity"] and r["relforcerowsecurity"] for r in rows)
+        assert all(r["owner"] != "app_api" for r in rows)
+
+        for role_name in ("anon", "authenticated"):
+            for table in tables:
+                assert not conn.execute(
+                    "SELECT has_table_privilege(%s, %s, 'SELECT') AS allowed",
+                    (role_name, f"public.{table}"),
+                ).fetchone()["allowed"]
+
+        assert conn.execute(
+            "SELECT has_table_privilege('app_api', 'public.audit_events', 'UPDATE') AS allowed"
+        ).fetchone()["allowed"] is False
+        assert conn.execute(
+            "SELECT has_table_privilege('app_api', 'public.audit_events', 'DELETE') AS allowed"
+        ).fetchone()["allowed"] is False
+        assert conn.execute(
+            "SELECT has_table_privilege('app_api', 'public.audit_events', 'INSERT') AS allowed"
+        ).fetchone()["allowed"] is True
+        assert conn.execute(
+            "SELECT has_table_privilege('app_api', 'public.email_outbox', 'SELECT') AS allowed"
+        ).fetchone()["allowed"] is False
+
+
+def test_requester_isolated_across_all_tenant_tables_and_private_content(tenant_db):
+    ids = tenant_db["ids"]
+    with _api(tenant_db, ids["requester"], ids["org_a"]) as conn:
+        assert conn.execute("SELECT current_user").fetchone()["current_user"] == "app_api"
+        assert conn.execute("SELECT app.role() AS role").fetchone()["role"] == "requester"
+        assert _count(conn, "organizations") == 1
+        assert _count(conn, "memberships") == 1
+        assert _count(conn, "invitations") == 0
+        assert _count(conn, "conversations") == 1
+        assert _count(conn, "messages") == 2
+        assert _count(conn, "pending_actions") == 1
+        assert _count(conn, "tickets") == 1
+        assert _count(conn, "ticket_comments") == 1
+        assert _count(conn, "kb_documents") == 1
+        assert _count(conn, "kb_chunks") == 1
+        assert _count(conn, "idempotency_keys") == 1
+        assert _count(conn, "audit_events") == 0
+        assert _count(conn, "usage_daily") == 1
+        assert _count(conn, "profiles") == 1
+        assert conn.execute(
+            "SELECT user_id FROM public.profiles WHERE user_id = %s", (ids["owner_b"],)
+        ).fetchone() is None
+        for table in (
+            "organizations", "memberships", "invitations", "conversations", "messages",
+            "pending_actions", "tickets", "ticket_comments", "kb_documents", "kb_chunks",
+            "idempotency_keys", "audit_events", "usage_daily",
+        ):
+            assert conn.execute(
+                f"SELECT count(*) AS n FROM public.{table} WHERE org_id = %s",
+                (ids["org_b"],),
+            ).fetchone()["n"] == 0, table
+        with conn.transaction():
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute("SELECT count(*) FROM public.email_outbox").fetchone()
+
+
+def test_agent_can_read_org_queue_internal_notes_and_drafts_but_not_another_org(tenant_db):
+    ids = tenant_db["ids"]
+    with _api(tenant_db, ids["agent"], ids["org_a"]) as conn:
+        assert conn.execute("SELECT app.role() AS role").fetchone()["role"] == "agent"
+        assert _count(conn, "tickets") == 1
+        assert _count(conn, "ticket_comments") == 2
+        assert _count(conn, "kb_documents") == 1
+        assert _count(conn, "kb_chunks") == 1
+        assert _count(conn, "conversations") == 1
+        assert _count(conn, "messages") == 2
+
+
+def test_admin_can_review_members_and_audit_but_cannot_change_an_owner_role(tenant_db):
+    ids = tenant_db["ids"]
+    with _api(tenant_db, ids["admin"], ids["org_a"]) as conn:
+        assert conn.execute("SELECT app.role() AS role").fetchone()["role"] == "admin"
+        assert _count(conn, "memberships") == 4
+        assert _count(conn, "invitations") == 1
+        assert _count(conn, "audit_events") == 1
+        assert _count(conn, "usage_daily") == 1
+        assert _count(conn, "organizations") == 1
+        changed = conn.execute(
+            """UPDATE public.memberships SET role = 'admin'
+               WHERE org_id = %s AND user_id = %s""",
+            (ids["org_a"], ids["owner_a"]),
+        )
+        assert changed.rowcount == 0
+
+
+def test_requester_cannot_read_or_mutate_another_org_ticket(tenant_db):
+    ids = tenant_db["ids"]
+    with _api(tenant_db, ids["requester"], ids["org_a"]) as conn:
+        row = conn.execute(
+            "SELECT id FROM public.tickets WHERE id = %s", (ids["ticket_b"],)
+        ).fetchone()
+        assert row is None
+        updated = conn.execute(
+            "UPDATE public.tickets SET title = 'stolen' WHERE id = %s",
+            (ids["ticket_b"],),
+        )
+        assert updated.rowcount == 0
+        with conn.transaction():
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(
+                    """INSERT INTO public.tickets
+                       (org_id, number, requester_id, title, description)
+                       VALUES (%s, 99, %s, 'cross tenant', 'should be denied')""",
+                    (ids["org_b"], ids["owner_b"]),
+                )
+
+
+def test_requester_cannot_rewrite_ticket_content_or_assignment(tenant_db):
+    ids = tenant_db["ids"]
+    with _api(tenant_db, ids["requester"], ids["org_a"]) as conn:
+        with conn.transaction():
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(
+                    "UPDATE public.tickets SET title = 'rewritten' WHERE id = %s",
+                    (ids["ticket_a"],),
+                )
+        with conn.transaction():
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(
+                    "UPDATE public.tickets SET assignee_id = %s WHERE id = %s",
+                    (ids["agent"], ids["ticket_a"]),
+                )
+
+
+def test_cross_organization_composite_foreign_keys_reject_mismatched_children(tenant_db):
+    ids = tenant_db["ids"]
+    attempts = [
+        (
+            """INSERT INTO public.invitations
+               (org_id, email, role, token_hash, created_by, expires_at)
+               VALUES (%s, 'x@example.test', 'agent', %s, %s, now() + interval '1 day')""",
+            (ids["org_a"], hashlib.sha256(uuid.uuid4().bytes).hexdigest(), ids["owner_b"]),
+        ),
+        (
+            "INSERT INTO public.conversations(org_id, user_id) VALUES (%s, %s)",
+            (ids["org_a"], ids["owner_b"]),
+        ),
+        (
+            """INSERT INTO public.messages(org_id, conversation_id, user_id, role, content)
+               VALUES (%s, %s, %s, 'user', 'cross org')""",
+            (ids["org_a"], ids["conversation_b"], ids["requester"]),
+        ),
+        (
+            """INSERT INTO public.pending_actions
+               (org_id, user_id, conversation_id, type, payload, expires_at)
+               VALUES (%s, %s, %s, 'draft_ticket', '{}'::jsonb, now() + interval '1 minute')""",
+            (ids["org_a"], ids["requester"], ids["conversation_b"]),
+        ),
+        (
+            """INSERT INTO public.tickets(org_id, number, requester_id, title, description)
+               VALUES (%s, 88, %s, 'cross org', 'cross org')""",
+            (ids["org_a"], ids["owner_b"]),
+        ),
+        (
+            """INSERT INTO public.ticket_comments(org_id, ticket_id, body)
+               VALUES (%s, %s, 'cross org')""",
+            (ids["org_a"], ids["ticket_b"]),
+        ),
+        (
+            """INSERT INTO public.kb_documents(org_id, title, owner_id)
+               VALUES (%s, 'cross org', %s)""",
+            (ids["org_a"], ids["owner_b"]),
+        ),
+        (
+            """INSERT INTO public.kb_chunks(org_id, document_id, version, ordinal, content)
+               VALUES (%s, %s, 1, 9, 'cross org')""",
+            (ids["org_a"], ids["doc_b"]),
+        ),
+        (
+            """INSERT INTO public.idempotency_keys
+               (org_id, user_id, key, request_hash, expires_at)
+               VALUES (%s, %s, 'cross-org', %s, now() + interval '1 day')""",
+            (ids["org_a"], ids["owner_b"], hashlib.sha256(b"cross-org").hexdigest()),
+        ),
+        (
+            """INSERT INTO public.audit_events
+               (org_id, actor_id, action, target_type)
+               VALUES (%s, %s, 'cross-org', 'ticket')""",
+            (ids["org_a"], ids["owner_b"]),
+        ),
+        (
+            """INSERT INTO public.usage_daily(org_id, user_id, day)
+               VALUES (%s, %s, current_date)""",
+            (ids["org_a"], ids["owner_b"]),
+        ),
+        (
+            """INSERT INTO public.email_outbox(org_id, to_user_id, to_email, template)
+               VALUES (%s, %s, 'owner-b@m2.example.test', 'invite')""",
+            (ids["org_a"], ids["owner_b"]),
+        ),
+    ]
+    # Each statement gets its own savepoint so one expected FK error does not
+    # prevent the rest of the composite-key paths from being exercised.
+    with psycopg.connect(tenant_db["admin_url"]) as admin:
+        for statement, params in attempts:
+            with admin.transaction():
+                with pytest.raises(psycopg.errors.ForeignKeyViolation):
+                    admin.execute(statement, params)
+
+
+def test_owner_cannot_remove_the_last_active_owner(tenant_db):
+    ids = tenant_db["ids"]
+    with _api(tenant_db, ids["owner_b"], ids["org_b"]) as conn:
+        with conn.transaction():
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute(
+                    """UPDATE public.memberships SET role = 'admin'
+                       WHERE org_id = %s AND user_id = %s""",
+                    (ids["org_b"], ids["owner_b"]),
+                )
+    with psycopg.connect(tenant_db["admin_url"], row_factory=dict_row) as admin:
+        count = admin.execute(
+            """SELECT count(*) AS n FROM public.memberships
+               WHERE org_id = %s AND role = 'owner' AND status = 'active'""",
+            (ids["org_b"],),
+        ).fetchone()["n"]
+        assert count == 1
+
+
+def test_transaction_local_identity_context_does_not_survive_pool_reuse(tenant_db):
+    ids = tenant_db["ids"]
+    with psycopg.connect(tenant_db["app_url"], row_factory=dict_row) as conn:
+        with conn.transaction():
+            conn.execute(
+                """SELECT set_config('app.user_id', %s, true),
+                          set_config('app.org_id', %s, true)""",
+                (str(ids["requester"]), str(ids["org_a"])),
+            )
+            assert conn.execute("SELECT app.role() AS role").fetchone()["role"] == "requester"
+        cleared = conn.execute(
+            """SELECT app.uid() AS user_id, app.org_id() AS org_id,
+                      app.role() AS role"""
+        ).fetchone()
+        assert cleared == {"user_id": None, "org_id": None, "role": None}
+
+
+def test_organization_bootstrap_function_creates_the_first_owner_membership(tenant_db):
+    ids = tenant_db["ids"]
+    with _api(tenant_db, ids["new_org_user"], None) as conn:
+        new_org = conn.execute(
+            "SELECT app.create_organization(%s, %s) AS org_id",
+            ("New workspace", ids["slug_new"]),
+        ).fetchone()["org_id"]
+        assert new_org is not None
+        assert conn.execute("SELECT app.role() AS role").fetchone()["role"] is None
+        # No org context was supplied to this transaction.
+    with psycopg.connect(tenant_db["admin_url"], row_factory=dict_row) as admin:
+        row = admin.execute(
+            """SELECT role, status FROM public.memberships
+               WHERE org_id = %s AND user_id = %s""",
+            (new_org, ids["new_org_user"]),
+        ).fetchone()
+        assert row == {"role": "owner", "status": "active"}
+
+
+def test_invitation_acceptance_is_email_bound_and_single_use(tenant_db):
+    ids = tenant_db["ids"]
+    with _api(tenant_db, ids["owner_b"], None) as wrong_user:
+        with wrong_user.transaction():
+            with pytest.raises(psycopg.errors.InvalidAuthorizationSpecification):
+                wrong_user.execute("SELECT app.accept_invitation(%s)", (ids["invite_hash"],))
+
+    with _api(tenant_db, ids["invitee"], None) as conn:
+        joined_org = conn.execute(
+            "SELECT app.accept_invitation(%s) AS org_id", (ids["invite_hash"],)
+        ).fetchone()["org_id"]
+        assert joined_org == ids["org_a"]
+        conn.execute(
+            "SELECT set_config('app.org_id', %s, true)", (str(ids["org_a"]),)
+        )
+        assert conn.execute("SELECT app.role() AS role").fetchone()["role"] == "agent"
+        with conn.transaction():
+            with pytest.raises(psycopg.errors.InvalidAuthorizationSpecification):
+                conn.execute("SELECT app.accept_invitation(%s)", (ids["invite_hash"],))
+
+
+def test_app_api_cannot_call_privileged_bootstrap_functions_as_browser_roles(tenant_db):
+    with psycopg.connect(tenant_db["admin_url"], row_factory=dict_row) as admin:
+        assert admin.execute(
+            "SELECT has_function_privilege('app_api', 'app.create_organization(text,text)', 'EXECUTE') AS allowed"
+        ).fetchone()["allowed"] is True
+        assert admin.execute(
+            "SELECT has_function_privilege('authenticated', 'app.create_organization(text,text)', 'EXECUTE') AS allowed"
+        ).fetchone()["allowed"] is False
+        assert admin.execute(
+            "SELECT has_function_privilege('anon', 'app.accept_invitation(text)', 'EXECUTE') AS allowed"
+        ).fetchone()["allowed"] is False
+
+
+def test_bounded_pool_disables_prepared_statements_and_resets_tenant_context(tenant_db):
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=1, timeout=5, sslmode="disable"
+    ) as pool:
+        with pool.transaction(ids["requester"], ids["org_a"]) as conn:
+            assert conn.prepare_threshold is None
+            assert conn.execute("SELECT app.role() AS role").fetchone()["role"] == "requester"
+            assert _count(conn, "tickets") == 1
+        # max_size=1 forces the next tenant to reuse the same physical connection.
+        with pool.transaction(ids["owner_b"], ids["org_b"]) as conn:
+            assert conn.execute("SELECT app.role() AS role").fetchone()["role"] == "owner"
+            assert _count(conn, "tickets") == 1
+        with pool.transaction(ids["requester"], ids["org_a"]) as conn:
+            assert conn.execute("SELECT app.role() AS role").fetchone()["role"] == "requester"
+            assert _count(conn, "tickets") == 1

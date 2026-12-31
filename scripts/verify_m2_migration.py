@@ -1,0 +1,160 @@
+"""Preflight and schema assertions for the M2 local Supabase migration."""
+
+from __future__ import annotations
+
+import argparse
+import os
+from urllib.parse import urlparse
+
+import psycopg
+from psycopg.rows import dict_row
+
+
+TABLES = (
+    "organizations", "profiles", "memberships", "invitations", "conversations", "messages",
+    "pending_actions", "tickets", "ticket_comments", "kb_documents", "kb_chunks",
+    "idempotency_keys", "audit_events", "usage_daily", "email_outbox",
+)
+
+
+def connect():
+    url = os.getenv("AWD_TEST_DATABASE_URL", "").strip()
+    if not url:
+        raise SystemExit("AWD_TEST_DATABASE_URL is required")
+    if urlparse(url).hostname not in {"localhost", "127.0.0.1", "::1"}:
+        raise SystemExit("Refusing to connect to a non-loopback database")
+    return psycopg.connect(url, row_factory=dict_row, sslmode="disable")
+
+
+def preflight_legacy_empty() -> None:
+    with connect() as conn:
+        for table in ("tickets", "ticket_audit_events"):
+            exists = conn.execute(
+                "SELECT to_regclass(%s) AS relation", (f"public.{table}",)
+            ).fetchone()["relation"]
+            if exists is None:
+                raise AssertionError(f"Expected legacy table public.{table} before M2")
+            count = conn.execute(
+                f'SELECT count(*) AS n FROM public."{table}"'
+            ).fetchone()["n"]
+            if count:
+                raise AssertionError(
+                    f"Refusing M2 replacement: public.{table} contains {count} rows"
+                )
+    print("PASS: legacy tickets and audit tables exist and are empty; safe to replace")
+
+
+def assert_m2_schema() -> None:
+    with connect() as conn:
+        relations = conn.execute(
+            """SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
+                      pg_catalog.pg_get_userbyid(c.relowner) AS owner
+               FROM pg_catalog.pg_class c
+               WHERE c.relnamespace = 'public'::regnamespace
+                 AND c.relname = ANY(%s)""",
+            (list(TABLES),),
+        ).fetchall()
+        by_name = {row["relname"]: row for row in relations}
+        if set(by_name) != set(TABLES):
+            raise AssertionError(
+                f"Tenant tables missing: {sorted(set(TABLES) - set(by_name))}"
+            )
+        for name, row in by_name.items():
+            if not row["relrowsecurity"] or not row["relforcerowsecurity"]:
+                raise AssertionError(f"RLS/FORCE RLS is not enabled on {name}")
+            if row["owner"] == "app_api":
+                raise AssertionError(f"app_api must not own table {name}")
+
+        role = conn.execute(
+            """SELECT rolsuper, rolbypassrls, rolcanlogin, rolinherit
+               FROM pg_catalog.pg_roles WHERE rolname = 'app_api'"""
+        ).fetchone()
+        if role != {
+            "rolsuper": False,
+            "rolbypassrls": False,
+            "rolcanlogin": True,
+            "rolinherit": False,
+        }:
+            raise AssertionError(f"Unexpected app_api role flags: {role!r}")
+
+        legacy_columns = conn.execute(
+            """SELECT column_name FROM information_schema.columns
+               WHERE table_schema='public' AND table_name='tickets'"""
+        ).fetchall()
+        columns = {row["column_name"] for row in legacy_columns}
+        if not {"org_id", "requester_id", "number", "version"} <= columns:
+            raise AssertionError("tickets is missing required tenant/version columns")
+        if "user" in columns or "issue" in columns:
+            raise AssertionError("Legacy single-user ticket columns remain")
+        audit_target = conn.execute(
+            """SELECT data_type FROM information_schema.columns
+               WHERE table_schema='public' AND table_name='audit_events'
+                 AND column_name='target_id'"""
+        ).fetchone()
+        if audit_target is None or audit_target["data_type"] != "text":
+            raise AssertionError("audit_events.target_id must be plain text")
+
+        for role_name in ("anon", "authenticated"):
+            for table in TABLES:
+                allowed = conn.execute(
+                    "SELECT has_table_privilege(%s, %s, 'SELECT') AS allowed",
+                    (role_name, f"public.{table}"),
+                ).fetchone()["allowed"]
+                if allowed:
+                    raise AssertionError(f"{role_name} has SELECT on {table}")
+
+        for privilege in ("UPDATE", "DELETE"):
+            allowed = conn.execute(
+                "SELECT has_table_privilege('app_api', 'public.audit_events', %s) AS allowed",
+                (privilege,),
+            ).fetchone()["allowed"]
+            if allowed:
+                raise AssertionError(f"app_api unexpectedly has {privilege} on audit_events")
+        if not conn.execute(
+            "SELECT has_table_privilege('app_api', 'public.audit_events', 'INSERT') AS allowed"
+        ).fetchone()["allowed"]:
+            raise AssertionError("app_api must be allowed to insert audit_events")
+
+        fks = conn.execute(
+            """SELECT count(*) AS n FROM pg_catalog.pg_constraint
+               WHERE conrelid = 'public.audit_events'::regclass AND contype = 'f'"""
+        ).fetchone()["n"]
+        if fks:
+            raise AssertionError("audit_events must not have a resource foreign key")
+
+        migrations = conn.execute(
+            """SELECT count(*) AS n FROM supabase_migrations.schema_migrations
+               WHERE version IN (
+                 '20261226144207', '20261226144223',
+                 '20270101000100', '20270101000200'
+               )"""
+        ).fetchone()["n"]
+        if migrations != 4:
+            raise AssertionError(f"Expected four ordered migrations, found {migrations}")
+
+        counts = {}
+        for table in TABLES:
+            counts[table] = conn.execute(
+                f'SELECT count(*) AS n FROM public."{table}"'
+            ).fetchone()["n"]
+        if any(counts.values()):
+            raise AssertionError(f"M2 acceptance DB should be empty before role tests: {counts}")
+
+    print(
+        "PASS: 15 application tables, RLS + FORCE RLS, app_api role/grants, "
+        "legacy replacement, audit target, migration ledger and clean baseline"
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("mode", choices=("preflight-empty", "assert-schema"))
+    mode = parser.parse_args().mode
+    if mode == "preflight-empty":
+        preflight_legacy_empty()
+    else:
+        assert_m2_schema()
+
+
+if __name__ == "__main__":
+    main()
