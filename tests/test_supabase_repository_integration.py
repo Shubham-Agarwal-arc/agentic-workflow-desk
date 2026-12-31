@@ -53,7 +53,7 @@ def subjects(database_url: str):
 
 @pytest.fixture
 def repository(database_url: str) -> SupabaseTicketRepository:
-    result = SupabaseTicketRepository(database_url)
+    result = SupabaseTicketRepository(database_url, sslmode="disable")
     result.check_connection()
     return result
 
