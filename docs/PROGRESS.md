@@ -417,3 +417,11 @@ For each task performed, append:
 - Added SQLite atomicity coverage proving a ticket insert rolls back when its audit insert fails.
 - Updated the PostgreSQL integration harness to use the explicit loopback-only connection mode; no production environment setting is relaxed.
 - M1 CI runs are queued/in progress; no pass claim recorded yet.
+
+### 2027-01-01 — M1 first CI feedback and correction
+
+- First M1 workflow run (commit `d64a24ab`) reproduced the legacy PostgreSQL FK rejection, applied the forward migration, and passed new-schema/migration-history assertions.
+- Its combined test step reported **66 passed, 1 skipped, 6 deselected, 4 errors**. All four errors were PostgreSQL connection setup errors: the first version of the test fixture used the production TLS-required default against local Supabase Postgres, which does not expose TLS on its loopback port. This is a test-harness mismatch, not a reason to weaken production TLS.
+- Corrected the repository to allow `sslmode=disable` only when an explicit constructor call targets `localhost`, `127.0.0.1`, or `::1`. `from_environment()` still uses `sslmode=require`.
+- Corrected PostgreSQL integration fixtures to use loopback-only no-TLS and added unit coverage that rejects SSL downgrade for non-loopback hosts and confirms environment configuration remains TLS-required.
+- A fresh full M1 CI run on the corrected commit is pending; M1 remains open until it passes.
