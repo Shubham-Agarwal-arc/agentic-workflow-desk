@@ -5,6 +5,7 @@ on:
     branches: ["product/**"]
     paths-ignore:
       - "docs/PROGRESS.md"
+      - "scripts/verify_m1_migration.py"
   workflow_dispatch:
 
 permissions:
@@ -96,71 +97,9 @@ jobs:
           supabase migration list
       - name: Verify migrated schema, security flags, indexes and empty baseline
         env:
-          PGPASSWORD: postgres
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes postgresql-client
-          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" --no-psqlrc --set=ON_ERROR_STOP=1 <<'SQL'
-          DO $$
-          DECLARE
-            applied_migrations integer;
-          BEGIN
-            IF to_regclass('public.tickets') IS NULL THEN
-              RAISE EXCEPTION 'public.tickets is missing';
-            END IF;
-            IF to_regclass('public.ticket_audit_events') IS NULL THEN
-              RAISE EXCEPTION 'public.ticket_audit_events is missing';
-            END IF;
-            IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.tickets'::regclass) THEN
-              RAISE EXCEPTION 'RLS is not enabled on public.tickets';
-            END IF;
-            IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.ticket_audit_events'::regclass) THEN
-              RAISE EXCEPTION 'RLS is not enabled on public.ticket_audit_events';
-            END IF;
-            IF NOT EXISTS (
-              SELECT 1 FROM pg_indexes
-              WHERE schemaname = 'public' AND indexname = 'tickets_user_id_desc_idx'
-            ) THEN
-              RAISE EXCEPTION 'tickets_user_id_desc_idx is missing';
-            END IF;
-            IF NOT EXISTS (
-              SELECT 1 FROM pg_indexes
-              WHERE schemaname = 'public' AND indexname = 'ticket_audit_events_target_id_idx'
-            ) THEN
-              RAISE EXCEPTION 'ticket_audit_events_target_id_idx is missing';
-            END IF;
-            IF NOT EXISTS (
-              SELECT 1 FROM information_schema.columns
-              WHERE table_schema = 'public'
-                AND table_name = 'ticket_audit_events'
-                AND column_name = 'target_id'
-                AND data_type = 'text'
-            ) THEN
-              RAISE EXCEPTION 'ticket_audit_events.target_id text column is missing';
-            END IF;
-            IF EXISTS (
-              SELECT 1 FROM information_schema.columns
-              WHERE table_schema = 'public'
-                AND table_name = 'ticket_audit_events'
-                AND column_name = 'ticket_id'
-            ) THEN
-              RAISE EXCEPTION 'Legacy ticket_id audit column still exists';
-            END IF;
-            SELECT count(*) INTO applied_migrations
-            FROM supabase_migrations.schema_migrations
-            WHERE version IN ('20261226144207', '20261226144223', '20270101000100');
-            IF applied_migrations <> 3 THEN
-              RAISE EXCEPTION 'Expected 3 tracked migrations, found %', applied_migrations;
-            END IF;
-            IF (SELECT count(*) FROM public.tickets) <> 0 THEN
-              RAISE EXCEPTION 'tickets must be empty in the fresh baseline database';
-            END IF;
-            IF (SELECT count(*) FROM public.ticket_audit_events) <> 0 THEN
-              RAISE EXCEPTION 'ticket_audit_events must be empty in the fresh baseline database';
-            END IF;
-          END
-          $$;
-          SQL
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: python -m scripts.verify_m1_migration assert-empty
+
       - name: Stop local Supabase stack
         if: always() && steps.setup-cli.outcome == 'success'
         run: supabase stop --no-backup
