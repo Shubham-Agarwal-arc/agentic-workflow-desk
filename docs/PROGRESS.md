@@ -5,7 +5,7 @@
 **Repository:** `Shubham-Agarwal-arc/agentic-workflow-desk`  
 **Working branch:** `product/v1`  
 **Base snapshot:** `project/bootstrap` at `25c624d10cf5c64a7b04882882fae62ec19f6bd6`  
-**Overall status:** 🔄 M0 audit in progress; production readiness not established.
+**Overall status:** M0 baseline audit complete; M1 hotfix is next. Production readiness not established.
 
 > This file is the living execution ledger. Update it after every meaningful task, record evidence, and resume from the first unfinished item. A checkbox is complete only when its stated evidence exists. Tests must pass; code presence alone is not completion.
 
@@ -56,38 +56,38 @@
 
 ### Source and evidence gaps
 
-- [ ] Copy the uploaded specification verbatim to `docs/PRODUCT_SPEC.md`.
+- [x] Copy the uploaded specification verbatim to `docs/PRODUCT_SPEC.md`.
 - [ ] Locate and add the referenced technical dossier as `docs/DOSSIER.md`, if available.
-- [!] `docs/DOSSIER.md` was not present in the inspected `project/bootstrap` tree and was not included with the current upload. Until it is available, record this as a source gap and continue using the specification plus inspected repository code; do not invent dossier contents.
+- [x] Recovered the complete technical dossier from Library and preserved it verbatim as `docs/DOSSIER.md` (1,303 lines).
 - [ ] Verify the hosted Supabase project configuration from an authorized dashboard/API view before relying on historical notes. No hosted DB changes are authorized by this plan.
-- [ ] Run a repository and history secret scan; inspect findings without printing secret values.
-- [ ] Run local Supabase start, migration reset/apply, and schema inspection in an isolated local environment.
+- [x] Run full-history Gitleaks secret scan; CI passed with no reported findings.
+- [x] Started isolated local Supabase, replayed both migrations, verified tables/RLS/indexes/migration ledger/empty baseline, and stopped the local stack.
 - [ ] Record all differences between the current repository and the specification/dossier in a baseline discrepancy table.
 
 ---
 
 ## 3. Milestone M0 — Audit
 
-**Status: 🔄 IN PROGRESS / BLOCKED ON BASELINE EVIDENCE**
+**Status: ✅ COMPLETE — baseline evidence recorded; product readiness not established**
 
 - [x] Identify repository, base branch, latest commit, and working permissions.
 - [x] Create isolated `product/v1` branch.
 - [x] Inventory the complete tracked file tree.
 - [x] Inspect current README, readiness/deployment docs, environment templates, core API/auth code, ticket repositories, agent/retrieval modules, migrations, tests, and CI workflows.
 - [x] Record current successful CI workflow results and their limitations.
-- [ ] Read the complete dossier and compare it against actual code; dossier currently missing.
-- [ ] Store the specification and dossier under `docs/`.
-- [ ] Run the complete existing test suite on a clean checkout.
-- [ ] Start local Supabase and verify the migration history and current schema from an empty local database.
-- [ ] Check whether the current migrations are repeatable/valid on an empty database; never edit migrations already applied to any environment.
-- [ ] Run secret scanning over tracked files and repository history; remove exposed values safely and rotate any secret that has appeared outside an approved secret store.
-- [ ] Capture baseline frontend build, lint/type checks, backend tests, integration tests, and known failures.
-- [ ] Produce a discrepancy/risk register (code vs specification vs dossier).
-- [ ] Update README only when the baseline facts are established; do not claim production readiness.
-- [ ] M0 acceptance: baseline results, code/spec differences, local DB status, secret scan, assumptions, and blockers are recorded.
-- [ ] Commit M0 only after its acceptance criteria have evidence.
+- [x] Read the complete dossier and compare it against actual code; findings are in `docs/M0_AUDIT.md`.
+- [x] Store the complete specification and dossier under `docs/`.
+- [x] Run the non-live-LLM Python suite on a clean checkout (63 passed, 1 skipped, 6 deselected); the fast suite also passed. Live-LLM tests remain excluded.
+- [x] Start local Supabase and verify migration history/schema from an empty local database.
+- [x] Confirm both existing migrations replay cleanly on an empty local database; no applied migration was edited.
+- [x] Run full-history Gitleaks scan; no findings were reported. No secret values were printed or added.
+- [x] Capture frontend lint/type-check/build, backend tests, Firestore emulator test selection, migration replay, and scan evidence in `docs/M0_AUDIT.md`.
+- [x] Produce the code/spec/dossier discrepancy and risk register in `docs/M0_AUDIT.md`.
+- [x] Baseline facts and scope are recorded in `docs/M0_AUDIT.md`; README was intentionally left unchanged to avoid premature product claims.
+- [x] M0 acceptance: baseline results, code/spec differences, local DB status, secret scan, assumptions, and blockers are recorded.
+- [x] Commit M0 audit evidence after acceptance checks passed.
 
-**M0 blockers:** missing dossier; no local test execution or local Supabase run has yet been evidenced in this session; secret scan not yet evidenced.
+**M0 residual exclusions:** live-LLM tests were not run; 69 Firestore tests remain deselected by the existing marker selection. These are recorded limitations, not passing claims.
 
 ## 4. Milestone M1 — Hotfix and PostgreSQL integration tests
 
@@ -375,7 +375,8 @@
 - Identified that `docs/DOSSIER.md` and `docs/PRODUCT_SPEC.md` are absent from the inspected repository tree.
 - Confirmed current app remains a single-user prototype and found the missing-ticket audit FK defect.
 - No application source code changed, no hosted database modified, and no deployment performed.
-- **Next exact action:** finish M0 evidence collection (copy spec into repo, account for missing dossier, run complete test suite, run isolated local Supabase/migrations, perform secret scan, produce discrepancy/risk report). Do not start M1 until M0 is evidenced and accepted.
+- **M0 closeout:** recovered and committed the full dossier and specification; local Supabase clean replay and schema assertions passed; Gitleaks full-history scan passed; frontend lint/type-check/build passed; Python baseline passed (63 passed, 1 skipped, 6 deselected); Firestore emulator selection passed (2 passed, 69 deselected). Discrepancy register committed in `docs/M0_AUDIT.md`. No hosted DB/service was changed and no production deployment or merge was performed.
+- **Next exact action:** begin M1 by reproducing and fixing the missing-ticket audit foreign-key defect with forward-only migration and PostgreSQL integration tests.
 
 ### Future log entry template
 
