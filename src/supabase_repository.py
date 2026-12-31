@@ -7,6 +7,7 @@ the browser or commit it to source control.
 from __future__ import annotations
 
 import os
+from urllib.parse import urlparse
 from datetime import date, datetime
 from functools import lru_cache
 from typing import Any
@@ -31,10 +32,17 @@ def _ticket(row: dict | None) -> dict | None:
 class SupabaseTicketRepository:
     """Postgres implementation preserving the existing ticket-tool contract."""
 
-    def __init__(self, connection_string: str):
+    def __init__(self, connection_string: str, *, sslmode: str = "require"):
         if not connection_string.startswith(("postgres://", "postgresql://")):
             raise RuntimeError("SUPABASE_DB_URL must be a PostgreSQL connection URL")
+        if sslmode not in {"require", "verify-ca", "verify-full", "disable"}:
+            raise RuntimeError("Unsupported PostgreSQL SSL mode")
+        if sslmode == "disable" and urlparse(connection_string).hostname not in {
+            "localhost", "127.0.0.1", "::1"
+        }:
+            raise RuntimeError("SSL may only be disabled for loopback PostgreSQL test databases")
         self.connection_string = connection_string
+        self.sslmode = sslmode
 
     @classmethod
     def from_environment(cls) -> "SupabaseTicketRepository":
@@ -54,7 +62,7 @@ class SupabaseTicketRepository:
             ) from error
         return psycopg.connect(
             self.connection_string,
-            sslmode="require",
+            sslmode=self.sslmode,
             connect_timeout=5,
             row_factory=dict_row,
         )
