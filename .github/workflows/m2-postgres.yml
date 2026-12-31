@@ -18,7 +18,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: m2-postgres-${{ github.ref }}
+  # Isolate CI runs by commit so an older runner stuck pulling unrelated
+  # dependencies cannot hold the current milestone's focused test job.
+  group: m2-postgres-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
