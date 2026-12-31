@@ -101,7 +101,7 @@ def tenant_db():
                VALUES (%s, 'M2 Alpha', %s), (%s, 'M2 Beta', %s)""",
             (ids["org_a"], ids["slug_a"], ids["org_b"], ids["slug_b"]),
         )
-        admin.executemany(
+        admin.cursor().executemany(
             """INSERT INTO public.memberships(org_id, user_id, role, status)
                VALUES (%s, %s, %s, 'active')""",
             [
@@ -139,7 +139,7 @@ def tenant_db():
                 ids["conversation_b"], ids["org_b"], ids["owner_b"],
             ),
         )
-        admin.executemany(
+        admin.cursor().executemany(
             """INSERT INTO public.messages(org_id, conversation_id, user_id, role, content)
                VALUES (%s, %s, %s, %s, %s)""",
             [
@@ -162,7 +162,7 @@ def tenant_db():
                        now() + interval '15 minutes')""",
             (ids["org_b"], ids["owner_b"], ids["conversation_b"]),
         )
-        admin.executemany(
+        admin.cursor().executemany(
             """INSERT INTO public.tickets
                (id, org_id, number, requester_id, title, description, priority, status)
                VALUES (%s, %s, 1, %s, %s, 'Private issue details', 'medium', 'open')""",
@@ -171,7 +171,7 @@ def tenant_db():
                 (ids["ticket_b"], ids["org_b"], ids["owner_b"], "Beta ticket"),
             ],
         )
-        admin.executemany(
+        admin.cursor().executemany(
             """INSERT INTO public.ticket_comments
                (org_id, ticket_id, author_id, body, internal)
                VALUES (%s, %s, %s, %s, %s)""",
@@ -181,7 +181,7 @@ def tenant_db():
                 (ids["org_b"], ids["ticket_b"], ids["owner_b"], "Beta note", False),
             ],
         )
-        admin.executemany(
+        admin.cursor().executemany(
             """INSERT INTO public.kb_documents(id, org_id, title, owner_id, status)
                VALUES (%s, %s, %s, %s, %s)""",
             [
@@ -191,7 +191,7 @@ def tenant_db():
             ],
         )
         zero_vector = "[" + ",".join(["0"] * 384) + "]"
-        admin.executemany(
+        admin.cursor().executemany(
             """INSERT INTO public.kb_chunks
                (org_id, document_id, version, ordinal, content, embedding, tsv)
                VALUES (%s, %s, 1, 0, %s, %s::extensions.vector, 'vpn'::tsvector)""",
@@ -207,7 +207,7 @@ def tenant_db():
                VALUES (%s, %s, 'm2-key', %s, now() + interval '1 day')""",
             (ids["org_a"], ids["requester"], hashlib.sha256(b"m2-request").hexdigest()),
         )
-        admin.executemany(
+        admin.cursor().executemany(
             """INSERT INTO public.idempotency_keys
                (org_id, user_id, key, request_hash, expires_at)
                VALUES (%s, %s, %s, %s, now() + interval '1 day')""",
@@ -215,7 +215,7 @@ def tenant_db():
                 (ids["org_b"], ids["owner_b"], "beta-key", hashlib.sha256(b"beta-request").hexdigest()),
             ],
         )
-        admin.executemany(
+        admin.cursor().executemany(
             """INSERT INTO public.audit_events
                (org_id, actor_id, action, target_type, target_id, outcome)
                VALUES (%s, %s, 'ticket.read', 'ticket', %s, 'success')""",
@@ -236,7 +236,7 @@ def tenant_db():
                VALUES (%s, %s, %s, 1, 10, 12)""",
             (ids["org_b"], ids["owner_b"], date.today()),
         )
-        admin.executemany(
+        admin.cursor().executemany(
             """INSERT INTO public.email_outbox
                (org_id, to_user_id, to_email, template, payload)
                VALUES (%s, %s, %s, 'ticket_created', '{}'::jsonb)""",
