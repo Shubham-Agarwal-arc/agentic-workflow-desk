@@ -190,3 +190,50 @@ def test_sqlite_ticket_insert_rolls_back_when_audit_write_fails():
     finally:
         with db.conn() as connection:
             connection.execute("DROP TRIGGER IF EXISTS reject_created_audit")
+
+
+
+def test_legacy_sqlite_migration_rolls_back_schema_changes_on_copy_failure():
+    with sqlite3.connect(db.DB_PATH) as legacy:
+        legacy.execute("PRAGMA foreign_keys = ON")
+        legacy.executescript(
+            """
+            CREATE TABLE tickets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user TEXT NOT NULL,
+                issue TEXT NOT NULL,
+                priority TEXT NOT NULL DEFAULT 'medium',
+                status TEXT NOT NULL DEFAULT 'open',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            -- Deliberately malformed legacy audit schema: the migration's copy
+            -- will fail after the replacement table has been created.
+            CREATE TABLE ticket_audit_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                action TEXT NOT NULL,
+                subject TEXT NOT NULL,
+                ticket_id INTEGER REFERENCES tickets(id) ON DELETE SET NULL
+            );
+            INSERT INTO tickets(user, issue) VALUES ('legacy-user', 'legacy issue');
+            INSERT INTO ticket_audit_events(action, subject, ticket_id)
+                VALUES ('created', 'legacy-user', 1);
+            """
+        )
+
+    with pytest.raises(sqlite3.OperationalError, match="created_at"):
+        db.get_ticket_for_user(1, "legacy-user")
+
+    with sqlite3.connect(db.DB_PATH) as legacy:
+        columns = {
+            row[1] for row in legacy.execute(
+                "PRAGMA table_info(ticket_audit_events)"
+            ).fetchall()
+        }
+        replacement_exists = legacy.execute(
+            """SELECT 1 FROM sqlite_master
+               WHERE type = 'table' AND name = 'ticket_audit_events_new'"""
+        ).fetchone()
+
+    assert "ticket_id" in columns
+    assert "target_id" not in columns
+    assert replacement_exists is None
