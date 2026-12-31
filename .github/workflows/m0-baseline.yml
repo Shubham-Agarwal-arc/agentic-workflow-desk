@@ -5,7 +5,6 @@ on:
     branches: ["product/**"]
     paths-ignore:
       - "docs/PROGRESS.md"
-      - "scripts/verify_m1_migration.py"
   workflow_dispatch:
 
 permissions:
