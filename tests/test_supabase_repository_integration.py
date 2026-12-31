@@ -13,6 +13,7 @@ import pytest
 
 psycopg = pytest.importorskip("psycopg")
 from psycopg import sql
+from psycopg.rows import dict_row
 
 from src.supabase_repository import SupabaseTicketRepository
 
@@ -58,7 +59,7 @@ def repository(database_url: str) -> SupabaseTicketRepository:
 
 
 def _events(database_url: str, subject: str) -> list[dict]:
-    with psycopg.connect(database_url, row_factory=psycopg.rows.dict_row) as connection:
+    with psycopg.connect(database_url, row_factory=dict_row) as connection:
         return connection.execute(
             """SELECT action, subject, target_id
                FROM public.ticket_audit_events
