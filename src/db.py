@@ -56,40 +56,23 @@ def conn() -> Iterator[sqlite3.Connection]:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(DB_PATH, timeout=10)
     connection.row_factory = sqlite3.Row
-    # Match PostgreSQL foreign-key enforcement for local regression coverage.
-    connection.execute("PRAGMA foreign_keys = ON")
-    connection.execute(
-        """CREATE TABLE IF NOT EXISTS tickets (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user TEXT NOT NULL,
-            issue TEXT NOT NULL,
-            priority TEXT NOT NULL DEFAULT 'medium'
-                CHECK(priority IN ('low', 'medium', 'high')),
-            status TEXT NOT NULL DEFAULT 'open'
-                CHECK(status IN ('open', 'in_progress', 'resolved', 'closed')),
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-        )"""
-    )
-    connection.execute(
-        """CREATE TABLE IF NOT EXISTS ticket_audit_events (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            action TEXT NOT NULL,
-            subject TEXT NOT NULL,
-            target_id TEXT,
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-        )"""
-    )
-    # Additive migration for existing SQLite files: preserve their audit history
-    # while replacing the legacy ticket_id reference with an unconstrained text ID.
-    audit_columns = {
-        row["name"] for row in connection.execute(
-            "PRAGMA table_info(ticket_audit_events)"
-        ).fetchall()
-    }
-    if "target_id" not in audit_columns:
-        legacy_target = "CAST(ticket_id AS TEXT)" if "ticket_id" in audit_columns else "NULL"
+    try:
+        # Match PostgreSQL foreign-key enforcement for local regression coverage.
+        connection.execute("PRAGMA foreign_keys = ON")
         connection.execute(
-            """CREATE TABLE ticket_audit_events_new (
+            """CREATE TABLE IF NOT EXISTS tickets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user TEXT NOT NULL,
+                issue TEXT NOT NULL,
+                priority TEXT NOT NULL DEFAULT 'medium'
+                    CHECK(priority IN ('low', 'medium', 'high')),
+                status TEXT NOT NULL DEFAULT 'open'
+                    CHECK(status IN ('open', 'in_progress', 'resolved', 'closed')),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )"""
+        )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS ticket_audit_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 action TEXT NOT NULL,
                 subject TEXT NOT NULL,
@@ -97,17 +80,38 @@ def conn() -> Iterator[sqlite3.Connection]:
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )"""
         )
-        connection.execute(
-            f"""INSERT INTO ticket_audit_events_new
-                (id, action, subject, target_id, created_at)
-                SELECT id, action, subject, {legacy_target}, created_at
-                FROM ticket_audit_events"""
-        )
-        connection.execute("DROP TABLE ticket_audit_events")
-        connection.execute(
-            "ALTER TABLE ticket_audit_events_new RENAME TO ticket_audit_events"
-        )
-    try:
+
+        # Additive migration for existing SQLite files: preserve their audit
+        # history while removing the resource foreign-key dependency.
+        audit_columns = {
+            row["name"] for row in connection.execute(
+                "PRAGMA table_info(ticket_audit_events)"
+            ).fetchall()
+        }
+        if "target_id" not in audit_columns:
+            legacy_target = (
+                "CAST(ticket_id AS TEXT)" if "ticket_id" in audit_columns else "NULL"
+            )
+            connection.execute(
+                """CREATE TABLE ticket_audit_events_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    action TEXT NOT NULL,
+                    subject TEXT NOT NULL,
+                    target_id TEXT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )"""
+            )
+            connection.execute(
+                f"""INSERT INTO ticket_audit_events_new
+                    (id, action, subject, target_id, created_at)
+                    SELECT id, action, subject, {legacy_target}, created_at
+                    FROM ticket_audit_events"""
+            )
+            connection.execute("DROP TABLE ticket_audit_events")
+            connection.execute(
+                "ALTER TABLE ticket_audit_events_new RENAME TO ticket_audit_events"
+            )
+
         yield connection
         connection.commit()
     except Exception:
@@ -115,7 +119,6 @@ def conn() -> Iterator[sqlite3.Connection]:
         raise
     finally:
         connection.close()
-
 
 def _validated_text(value: str, field: str, maximum: int) -> str:
     if not isinstance(value, str):
