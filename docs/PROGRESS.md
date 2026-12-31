@@ -369,6 +369,7 @@
 - Inspected branch list and current tree. Bootstrap branch HEAD: `25c624d10cf5c64a7b04882882fae62ec19f6bd6`.
 - Confirmed PR #1 remains open/unmerged.
 - Created `product/v1` from `project/bootstrap`.
+- Created and verified this living ledger at `docs/PROGRESS.md`; initial ledger commit: `5a28fee9109d839d573a50a243467e6bf25fb1dd`.
 - Inspected README, deployment/readiness docs, auth/API, ticket DB adapters, graph, retrieval, ingestion, migrations, environment templates, tests, and workflows.
 - Verified latest available CI at that SHA: backend fast tests passed, Firestore emulator passed, frontend build passed. Existing backend workflow excludes integration, LLM, and Firestore-integration tests.
 - Identified that `docs/DOSSIER.md` and `docs/PRODUCT_SPEC.md` are absent from the inspected repository tree.
