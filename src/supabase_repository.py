@@ -75,9 +75,9 @@ class SupabaseTicketRepository:
                 (user, issue, priority),
             ).fetchone()
             connection.execute(
-                """insert into public.ticket_audit_events(action, subject, ticket_id)
+                """insert into public.ticket_audit_events(action, subject, target_id)
                    values (%s, %s, %s)""",
-                ("created", user, row["id"]),
+                ("created", user, str(row["id"])),
             )
             return _ticket(row)
 
@@ -88,9 +88,9 @@ class SupabaseTicketRepository:
                 "select * from public.tickets where id = %s", (ticket_id,)
             ).fetchone()
             connection.execute(
-                """insert into public.ticket_audit_events(action, subject, ticket_id)
+                """insert into public.ticket_audit_events(action, subject, target_id)
                    values (%s, %s, %s)""",
-                ("read_requested", str(ticket_id), ticket_id),
+                ("read_requested", str(ticket_id), str(ticket_id)),
             )
             return _ticket(row)
 
@@ -103,9 +103,9 @@ class SupabaseTicketRepository:
                 (ticket_id, user),
             ).fetchone()
             connection.execute(
-                """insert into public.ticket_audit_events(action, subject, ticket_id)
+                """insert into public.ticket_audit_events(action, subject, target_id)
                    values (%s, %s, %s)""",
-                ("read_requested", user, ticket_id),
+                ("read_requested", user, str(ticket_id)),
             )
             return _ticket(row)
 
@@ -125,7 +125,7 @@ class SupabaseTicketRepository:
     def list_audit_events(self) -> list[dict]:
         with self._connect() as connection:
             rows = connection.execute(
-                """select id, action, subject, ticket_id, created_at
+                """select id, action, subject, target_id, created_at
                    from public.ticket_audit_events order by id"""
             ).fetchall()
             return [{key: _json_value(value) for key, value in row.items()} for row in rows]
