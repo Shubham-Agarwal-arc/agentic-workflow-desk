@@ -63,8 +63,9 @@ jobs:
 
       - name: Isolate the three-migration M1 chain
         run: |
-          mkdir -p /tmp/awd-m2
-          mv supabase/migrations/20270101000200_m2_multi_tenant_security.sql /tmp/awd-m2/
+          mkdir -p /tmp/awd-later-migrations
+          mv supabase/migrations/20270101000200_m2_multi_tenant_security.sql /tmp/awd-later-migrations/
+          mv supabase/migrations/20270101000300_m3_service_primitives.sql /tmp/awd-later-migrations/
 
       - name: Apply only the legacy migrations
         env:
