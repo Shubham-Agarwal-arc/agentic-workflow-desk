@@ -908,3 +908,73 @@ def test_m3_requester_cannot_create_internal_comment(tenant_db):
                 idempotency_key="m3-requester-internal",
             )
         assert error.value.status == 403
+
+
+
+def test_m3_workspace_create_is_idempotent_and_uses_owner_quota(tenant_db):
+    from src.m3_services import WorkspaceService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=1, timeout=5, sslmode="disable"
+    ) as pool:
+        service = WorkspaceService(pool)
+        first = service.create(
+            ids["new_org_user"], name="Second workspace",
+            slug=f"m3-second-{uuid.uuid4().hex[:8]}",
+            idempotency_key="m3-workspace-create",
+        )
+        replay = service.create(
+            ids["new_org_user"], name="Second workspace",
+            slug=first["slug"], idempotency_key="m3-workspace-create",
+        )
+        assert first == replay
+        assert first["role"] == "owner"
+
+    with psycopg.connect(tenant_db["admin_url"], row_factory=dict_row) as admin:
+        assert admin.execute(
+            """SELECT count(*) AS n FROM public.memberships
+               WHERE user_id = %s AND role = 'owner' AND status = 'active'""",
+            (ids["new_org_user"],),
+        ).fetchone()["n"] == 2
+
+
+def test_m3_invitation_create_and_accept_are_email_bound_and_idempotent(tenant_db):
+    from src.m3_services import InvitationService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=2, timeout=5, sslmode="disable"
+    ) as pool:
+        service = InvitationService(pool)
+        invite = service.create(
+            ids["admin"], ids["org_a"], email=tenant_db["users"]["owner_b"],
+            role="agent", idempotency_key="m3-invite-owner-b",
+        )
+        with psycopg.connect(tenant_db["admin_url"], row_factory=dict_row) as admin:
+            outbox = admin.execute(
+                """SELECT payload FROM public.email_outbox
+                   WHERE org_id = %s AND template = 'invitation'
+                     AND payload->>'invitation_id' = %s
+                   ORDER BY created_at DESC LIMIT 1""",
+                (ids["org_a"], invite["id"]),
+            ).fetchone()
+        token = outbox["payload"]["token"]
+        accepted = service.accept(
+            ids["owner_b"], token=token, idempotency_key="m3-accept-owner-b",
+        )
+        replay = service.accept(
+            ids["owner_b"], token=token, idempotency_key="m3-accept-owner-b",
+        )
+        assert accepted == replay
+        assert accepted == {"org_id": str(ids["org_a"]), "status": "accepted"}
+
+    with psycopg.connect(tenant_db["admin_url"], row_factory=dict_row) as admin:
+        membership = admin.execute(
+            """SELECT role, status FROM public.memberships
+               WHERE org_id = %s AND user_id = %s""",
+            (ids["org_a"], ids["owner_b"]),
+        ).fetchone()
+        assert membership == {"role": "agent", "status": "active"}
