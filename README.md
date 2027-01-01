@@ -52,7 +52,7 @@ ollama serve
 python -m src.main
 ```
 
-SQLite remains the default local persistence backend. To use Supabase Postgres, install requirements.supabase.txt and set TICKET_STORAGE_BACKEND=supabase plus a private SUPABASE_DB_URL.
+SQLite remains the default local persistence backend. To use Supabase Postgres, install requirements.supabase.txt and set TICKET_STORAGE_BACKEND=supabase plus a private SUPABASE_DB_URL. To use M5 knowledge ingestion and hybrid retrieval, also install requirements.m5-onnx.txt after requirements.txt.
 
 ## Tests
 
