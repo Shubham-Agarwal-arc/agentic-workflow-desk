@@ -168,3 +168,5 @@ COMMENT ON TABLE public.data_lifecycle_requests IS
   'M7 delayed account/organization deletion requests; target IDs intentionally have no FK so completion evidence survives deletion.';
 COMMENT ON FUNCTION app_worker.purge_expired_data() IS
   'Deletes conversations inactive for 90 days and audit events older than one year.';
+
+-- Acceptance workflows assign unique local PostgreSQL host ports to avoid cross-job collisions.
