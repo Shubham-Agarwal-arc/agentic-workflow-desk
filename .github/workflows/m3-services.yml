@@ -82,3 +82,5 @@ jobs:
 # Acceptance rerun: nine migrations and invitation outbox cancellation regression.
 
 # Final rerun: membership audit trigger and full ten-migration M3 chain.
+
+# Acceptance rerun: pagination validation and historical migration isolation fixes.
