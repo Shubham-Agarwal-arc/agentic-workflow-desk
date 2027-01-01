@@ -23,7 +23,7 @@ permissions:
 
 concurrency:
   group: m1-postgres-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   postgres-regression:
@@ -104,3 +104,5 @@ jobs:
         run: supabase stop --no-backup
 
 # Rerun isolated M1 audit regression against the final branch.
+
+# Keep the final M1 regression queued until a runner is available.
