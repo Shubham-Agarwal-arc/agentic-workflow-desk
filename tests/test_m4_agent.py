@@ -253,3 +253,110 @@ def test_run_bounded_agent_rejects_more_than_three_tool_rounds():
             user_id="verified-user", org_id="verified-org",
             daily_budget=10000, reserved_tokens=1000, max_tool_rounds=3,
         ))
+
+
+def test_tenant_retriever_filters_published_chunks_by_active_org():
+    from src.m4_agent import retrieve_published_for_org
+
+    captured = {}
+
+    class Connection:
+        def execute(self, sql, params):
+            captured["sql"] = sql
+            captured["params"] = params
+            return self
+
+        def fetchall(self):
+            return [{
+                "chunk_id": "chunk-1",
+                "title": "VPN guide",
+                "content": "Connect to the corporate VPN.",
+            }]
+
+    class Pool:
+        class Transaction:
+            def __enter__(self):
+                return Connection()
+
+            def __exit__(self, *args):
+                return False
+
+        def transaction(self, user_id, org_id):
+            captured["identity"] = (user_id, org_id)
+            return self.Transaction()
+
+    docs = retrieve_published_for_org(
+        Pool(), "verified-user", "verified-org", "VPN setup", k=3,
+    )
+    assert docs[0].metadata["chunk_id"] == "chunk-1"
+    assert captured["identity"] == ("verified-user", "verified-org")
+    assert "c.org_id = %s" in captured["sql"]
+    assert "d.status = 'published'" in captured["sql"]
+    assert captured["params"] == ("verified-org", "VPN setup", "VPN setup", 3)
+
+
+def test_answer_conversation_persists_user_and_assistant_and_uses_org_retrieval(monkeypatch):
+    from src.m4_agent import answer_conversation
+
+    calls = []
+    conversation = {
+        "messages": [
+            {"id": "message-1", "role": "user", "content": "How do I connect VPN?"},
+        ],
+    }
+
+    class ConversationService:
+        def add_user_message(self, user_id, org_id, conversation_id, **kwargs):
+            calls.append(("user", user_id, org_id, conversation_id, kwargs))
+
+        def get(self, user_id, org_id, conversation_id):
+            calls.append(("get", user_id, org_id, conversation_id))
+            return conversation
+
+    class ConversationStore:
+        def add_assistant_message(self, user_id, org_id, conversation_id, **kwargs):
+            calls.append(("assistant", user_id, org_id, conversation_id, kwargs))
+            return {"id": "assistant-1", "role": "assistant", "content": kwargs["content"]}
+
+    class TicketService:
+        def list(self, *args, **kwargs):
+            return []
+
+        def get(self, *args):
+            return {}
+
+    class Model:
+        def bind_tools(self, tools):
+            self.tools = tools
+            return self
+
+        async def ainvoke(self, messages):
+            assert any(getattr(item, "content", "") == "How do I connect VPN?" for item in messages)
+            return SimpleNamespace(
+                content="Open Settings and select VPN.",
+                usage_metadata={"total_tokens": 80},
+                tool_calls=[],
+            )
+
+    retrieved = []
+
+    def retrieve_for_org(org_id, query, *, k):
+        retrieved.append((org_id, query, k))
+        return [SimpleNamespace(
+            page_content="Use the corporate VPN client.",
+            metadata={"chunk_id": "chunk-1", "title": "VPN guide"},
+        )]
+
+    result = asyncio.run(answer_conversation(
+        user_id="verified-user", org_id="verified-org",
+        conversation_id="conversation-1", content="How do I connect VPN?",
+        idempotency_key="request-key-1",
+        conversation_service=ConversationService(),
+        conversation_store=ConversationStore(),
+        ticket_service=TicketService(), model=Model(), budget=FakeBudget(),
+        retrieve_for_org=retrieve_for_org, daily_budget=10000,
+    ))
+    assert result["answer"] == "Open Settings and select VPN."
+    assert result["citations"] == [{"id": "chunk-1", "title": "VPN guide"}]
+    assert retrieved == [("verified-org", "How do I connect VPN?", 5)]
+    assert [item[0] for item in calls] == ["user", "get", "assistant"]
