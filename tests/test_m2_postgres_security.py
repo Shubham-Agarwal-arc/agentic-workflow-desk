@@ -749,3 +749,72 @@ def test_m3_persistent_quota_is_atomic_and_enforced(tenant_db):
                     (ids["requester"],),
                 )
         assert error.value.sqlstate == "54000"
+
+
+
+def test_m3_concurrent_same_idempotency_key_creates_exactly_one_ticket(tenant_db):
+    from concurrent.futures import ThreadPoolExecutor
+    from src.m3_services import TicketService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=4, timeout=10, sslmode="disable"
+    ) as pool:
+        service = TicketService(pool)
+
+        def create_once(_):
+            return service.create(
+                ids["requester"], ids["org_a"],
+                title="Concurrent retry", description="One logical request",
+                idempotency_key="m3-concurrent-once",
+            )
+
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            results = list(executor.map(create_once, range(4)))
+        assert len({item["id"] for item in results}) == 1
+        assert len({item["number"] for item in results}) == 1
+
+    with psycopg.connect(tenant_db["admin_url"], row_factory=dict_row) as admin:
+        assert admin.execute(
+            """SELECT count(*) AS n FROM public.tickets
+               WHERE org_id = %s AND title = 'Concurrent retry'""",
+            (ids["org_a"],),
+        ).fetchone()["n"] == 1
+
+
+def test_m3_nonmember_receives_non_disclosing_not_found(tenant_db):
+    from src.m3_services import ServiceError, TicketService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=1, timeout=5, sslmode="disable"
+    ) as pool:
+        with pytest.raises(ServiceError) as error:
+            TicketService(pool).get(ids["owner_b"], ids["org_a"], 1)
+        assert error.value.status == 404
+        assert error.value.code == "not_found"
+
+
+def test_m3_chat_quota_reserves_user_and_organization_buckets(tenant_db):
+    from src.m3_services import TicketService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=1, timeout=5, sslmode="disable"
+    ) as pool:
+        TicketService(pool).consume_chat_quota(ids["requester"], ids["org_a"])
+
+    with psycopg.connect(tenant_db["admin_url"], row_factory=dict_row) as admin:
+        rows = admin.execute(
+            """SELECT scope, requests FROM public.quota_counters
+               WHERE org_id = %s AND scope IN ('user_minute', 'user_day', 'org_day')""",
+            (ids["org_a"],),
+        ).fetchall()
+        assert {row["scope"]: row["requests"] for row in rows} == {
+            "user_minute": 1,
+            "user_day": 1,
+            "org_day": 1,
+        }
