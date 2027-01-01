@@ -1,3 +1,13 @@
+-- Preserve historical ticket records while allowing an account to be deleted.
+-- Requester identity is anonymized to NULL when the user's final membership is removed.
+ALTER TABLE public.tickets ALTER COLUMN requester_id DROP NOT NULL;
+ALTER TABLE public.tickets DROP CONSTRAINT tickets_org_id_requester_id_fkey;
+ALTER TABLE public.tickets
+  ADD CONSTRAINT tickets_org_id_requester_id_fkey
+  FOREIGN KEY (org_id, requester_id)
+  REFERENCES public.memberships(org_id, user_id)
+  ON DELETE SET NULL (requester_id);
+
 -- M7 retention, export and delayed data-lifecycle requests. Forward-only.
 DO $$
 BEGIN
