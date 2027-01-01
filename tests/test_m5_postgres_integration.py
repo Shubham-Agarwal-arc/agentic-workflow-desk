@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 import pytest
 
 psycopg = pytest.importorskip("psycopg")
+from psycopg import sql
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 
@@ -51,7 +52,7 @@ def test_m5_tenant_lifecycle_versions_citations_and_hybrid_retrieval():
     password = secrets.token_urlsafe(32)
 
     with psycopg.connect(admin_url, autocommit=True) as admin:
-        admin.execute("ALTER ROLE app_api PASSWORD %s", (password,))
+        admin.execute(sql.SQL("ALTER ROLE app_api PASSWORD {}").format(sql.Literal(password)))
     app_url = make_conninfo(admin_url, user="app_api", password=password)
     pool = TenantConnectionPool(app_url, min_size=1, max_size=4, sslmode="disable")
     embedder = FixedEmbedder()
@@ -164,14 +165,19 @@ def test_m5_tenant_lifecycle_versions_citations_and_hybrid_retrieval():
             )
         assert requester_write.value.status == 403
 
-        with psycopg.connect(admin_url, row_factory=dict_row) as admin:
-            admin.execute("DELETE FROM public.organizations WHERE id IN (%s, %s)", (org_a, org_b))
-            admin.execute(
-                "DELETE FROM auth.users WHERE id IN (%s, %s, %s)",
-                (admin_a, requester_a, admin_b),
-            )
     finally:
         pool.close()
+        try:
+            with psycopg.connect(admin_url, row_factory=dict_row) as admin:
+                admin.execute("DELETE FROM public.organizations WHERE id IN (%s, %s)", (org_a, org_b))
+                admin.execute(
+                    "DELETE FROM auth.users WHERE id IN (%s, %s, %s)",
+                    (admin_a, requester_a, admin_b),
+                )
+        except Exception:
+            # Preserve the original assertion/SQL failure; this is a disposable
+            # local database and the next workflow run starts with db reset.
+            pass
 
 
 def doc_id(result):
