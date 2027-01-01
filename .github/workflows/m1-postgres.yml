@@ -69,6 +69,7 @@ jobs:
           mv supabase/migrations/20270101000400_m3_user_idempotency.sql /tmp/awd-later-migrations/
           mv supabase/migrations/20270101000500_m3_revoke_browser_idempotency_grants.sql /tmp/awd-later-migrations/
           mv supabase/migrations/20270101000600_m3_global_token_budget.sql /tmp/awd-later-migrations/
+          mv supabase/migrations/20270101000700_m3_cancel_revoked_invitation_email.sql /tmp/awd-later-migrations/
 
       - name: Apply only the legacy migrations
         env:
