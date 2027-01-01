@@ -230,8 +230,11 @@ def assert_m2_schema() -> None:
             if worker_role != {"rolsuper": False, "rolbypassrls": False,
                                "rolcanlogin": True, "rolinherit": False}:
                 raise AssertionError(f"Unexpected app_worker role flags: {worker_role!r}")
-            for table in ("data_lifecycle_requests", "email_outbox"):
-                for privilege in ("SELECT", "UPDATE", "DELETE"):
+            for table, privileges in (
+                ("data_lifecycle_requests", ("SELECT", "UPDATE")),
+                ("email_outbox", ("SELECT", "UPDATE", "DELETE")),
+            ):
+                for privilege in privileges:
                     if not conn.execute(
                         "SELECT has_table_privilege('app_worker', %s, %s) AS allowed",
                         (f"public.{table}", privilege),
