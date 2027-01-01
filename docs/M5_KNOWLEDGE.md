@@ -12,6 +12,7 @@
 - `src/m5_knowledge.py`: document validation, Markdown chunking, ONNX vector validation, tenant-bound lifecycle operations and RRF hybrid search.
 - `src/m5_api.py` and mounted routes in `src/web_app.py`.
 - `get_onnx_embeddings()` uses the existing MiniLM model and ONNX backend; legacy Chroma embedding behavior is unchanged for now.
+- The ONNX runtime compatibility adapter is pinned in `requirements.m5-onnx.txt`; install it after the hash-locked base `requirements.txt` so the application and CI load the same ONNX backend.
 - `scripts/seed_sample_kb.py` explicitly seeds the repository sample Markdown files into one selected organization. It never runs automatically.
 - `scripts/evaluate_m5_retrieval.py` evaluates hybrid retrieval against the same 20-query benchmark and can compare it to a saved baseline from `scripts/evaluate_retrieval.py`.
 
