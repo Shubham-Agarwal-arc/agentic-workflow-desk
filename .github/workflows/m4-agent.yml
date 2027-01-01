@@ -8,6 +8,10 @@ on:
       - "src/m4_api.py"
       - "src/model_provider.py"
       - "tests/test_m4_agent.py"
+      - "tests/test_m4_postgres_integration.py"
+      - "src/web_app.py"
+      - "scripts/verify_m2_migration.py"
+      - "supabase/migrations/20270101001100_m4_pending_actions.sql"
       - ".github/workflows/m4-agent.yml"
   workflow_dispatch:
 
@@ -28,12 +32,56 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
-          cache: pip
-      - name: Install pinned project dependencies
+      - name: Restore shared Python environment
+        id: m4-python-cache
+        uses: actions/cache@v4
+        with:
+          path: .venv-m5
+          key: m5-python-${{ runner.os }}-py311-${{ hashFiles('requirements.txt', 'requirements.m5-onnx.txt') }}
+      - name: Install pinned project dependencies (cache miss only)
+        if: steps.m4-python-cache.outputs.cache-hit != 'true'
+        run: |
+          python -m venv .venv-m5
+          ./.venv-m5/bin/python -m pip install --require-hashes -r requirements.txt
+          ./.venv-m5/bin/python -m pip install --no-deps --require-hashes -r requirements.m5-onnx.txt
+      - name: Run M4 unit tests
+        run: ./.venv-m5/bin/python -m pytest -q tests/test_m4_agent.py
+      - name: Run full non-live-model regression suite
+        run: ./.venv-m5/bin/python -m pytest -q -m "not llm and not integration and not firestore_integration"
+
+  m4-postgres:
+    name: M4 clean migration and transactional acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install PostgreSQL acceptance dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --require-hashes -r requirements.txt
-      - name: Run M4 unit tests
-        run: pytest -q tests/test_m4_agent.py
-      - name: Run full non-live-model regression suite
-        run: pytest -q -m "not llm and not integration and not firestore_integration"
+          python -m pip install -r requirements.supabase.txt
+          python -m pip install pytest
+      - uses: supabase/setup-cli@v3
+        id: setup-cli
+        with:
+          version: "3.8.0"
+      - name: Start isolated local Postgres stack
+        run: |
+          supabase start -x gotrue,imgproxy,realtime,storage-api,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+      - name: Replay all migrations from empty local database
+        run: |
+          supabase db reset
+          supabase migration list
+      - name: Verify M0-M5 and M4 function grants
+        env:
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: python -m scripts.verify_m2_migration assert-schema
+      - name: Run M4 PostgreSQL transactional acceptance
+        env:
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: pytest -q tests/test_m4_postgres_integration.py
+      - name: Stop local Supabase stack
+        if: always() && steps.setup-cli.outcome == 'success'
+        run: supabase stop --no-backup
