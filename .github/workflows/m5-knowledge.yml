@@ -33,6 +33,16 @@ jobs:
           python -m pip install --require-hashes -r requirements.txt
       - name: Run M5 unit tests
         run: pytest -q tests/test_m5_knowledge.py
+      - name: Smoke-test the ONNX MiniLM embedding runtime
+        run: |
+          python - <<'PY'
+          import math
+          from src.ingest import get_onnx_embeddings
+          vector = get_onnx_embeddings().embed_query("VPN access troubleshooting")
+          assert len(vector) == 384, f"expected 384 dimensions, got {len(vector)}"
+          assert all(math.isfinite(float(value)) for value in vector)
+          print("PASS: ONNX MiniLM embedding runtime returned 384 finite dimensions")
+          PY
 
   postgres:
     name: Clean local Supabase migration and security assertions
