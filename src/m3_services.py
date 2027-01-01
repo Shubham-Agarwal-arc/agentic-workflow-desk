@@ -304,12 +304,15 @@ class TicketService:
                     if status is not None and status != row["status"] and status not in transitions[row["status"]]:
                         raise ServiceError("invalid_transition", "This ticket status transition is not allowed.", 409)
                     if assignee_id is not None:
+                        # Membership SELECT RLS intentionally exposes only the
+                        # caller's own row to non-admin roles. Use the narrowly
+                        # scoped SECURITY DEFINER predicate so agents can validate
+                        # staff assignees without broadening membership visibility.
                         assignee = conn.execute(
-                            """SELECT role FROM public.memberships
-                               WHERE org_id = %s AND user_id = %s AND status = 'active'""",
-                            (org_id, assignee_id),
+                            "SELECT app.is_active_staff_member(%s) AS active",
+                            (assignee_id,),
                         ).fetchone()
-                        if assignee is None or assignee["role"] not in {"agent", "admin", "owner"}:
+                        if assignee is None or not assignee["active"]:
                             raise ServiceError("invalid_assignee", "Assignee must be an active agent or administrator.", 422)
                 if row["version"] != expected_version:
                     raise ServiceError("version_conflict", "Ticket was changed by someone else. Refresh and retry.", 409)
