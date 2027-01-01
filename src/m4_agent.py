@@ -121,7 +121,7 @@ async def invoke_with_budget(
         )
 
 
-def build_in_process_read_tools(ticket_service: Any, *, user_id: Any, org_id: Any) -> list[Any]:
+def build_in_process_read_tools(\n    ticket_service: Any, *, user_id: Any, org_id: Any,\n    pending_action_service: Any | None = None, conversation_id: Any | None = None,\n    drafted_actions: list[dict[str, Any]] | None = None,\n) -> list[Any]:
     """Build read-only LangChain tools bound to verified server-side identity.
 
     The model cannot supply or override the user or organization identifiers.
@@ -491,3 +491,55 @@ def retrieve_published_for_org(
         )
         for row in rows
     ]
+
+
+class PendingTicketActionService:
+    """Thin app_api adapter over M4's atomic SECURITY DEFINER functions."""
+
+    def __init__(self, pool: Any):
+        self.pool = pool
+
+    def create(
+        self, user_id: Any, org_id: Any, conversation_id: Any, *,
+        title: str, description: str, priority: str = "medium",
+    ) -> dict[str, Any]:
+        from src.m3_services import ServiceError, _membership
+        import json
+
+        title = title.strip() if isinstance(title, str) else ""
+        description = description.strip() if isinstance(description, str) else ""
+        if not 1 <= len(title) <= 200 or not 1 <= len(description) <= 20000:
+            raise ServiceError("validation_error", "Ticket draft title or description is invalid.", 422)
+        if priority not in {"low", "medium", "high"}:
+            raise ServiceError("validation_error", "Ticket draft priority is invalid.", 422)
+        payload = {"title": title, "description": description, "priority": priority}
+        with self.pool.transaction(user_id, org_id) as conn:
+            _membership(conn, user_id, org_id)
+            row = conn.execute(
+                "SELECT app.create_pending_ticket(%s, %s::jsonb) AS action_id",
+                (conversation_id, json.dumps(payload, separators=(",", ":"))),
+            ).fetchone()
+            if row is None or row.get("action_id") is None:
+                raise ServiceError("action_create_failed", "Ticket draft could not be saved.", 503)
+            return {"id": str(row["action_id"]), "expires_at": None}
+
+    def confirm(self, user_id: Any, org_id: Any, action_id: Any) -> dict[str, Any]:
+        from src.m3_services import ServiceError, _membership
+
+        with self.pool.transaction(user_id, org_id) as conn:
+            _membership(conn, user_id, org_id)
+            try:
+                row = conn.execute(
+                    "SELECT app.confirm_pending_ticket(%s) AS result", (action_id,)
+                ).fetchone()
+            except Exception as error:
+                if getattr(error, "sqlstate", None) == "22023":
+                    raise ServiceError(
+                        "action_expired_or_consumed",
+                        "This ticket draft has expired or has already been confirmed.",
+                        409,
+                    ) from error
+                raise
+            if row is None or not isinstance(row.get("result"), dict):
+                raise ServiceError("action_confirm_failed", "Ticket draft could not be confirmed.", 503)
+            return row["result"]
