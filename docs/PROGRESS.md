@@ -498,3 +498,19 @@ For each task performed, append:
 - Triggered a fresh M1 regression workflow on the latest branch commit to re-check the preserved three-migration path; that workflow is in progress while M3 work begins.
 - M3 starts with the current Starlette/Pydantic application and the new M2 tenant pool. The legacy `/api/chat` endpoint remains unchanged until the replacement workflows are integrated and tested.
 - No hosted Supabase, Vercel, Render, production/preview deploy, or `main` branch changes are authorized or performed.
+
+
+### 2027-01-01 — M3 first service/API slice implemented; acceptance pending
+
+- Re-verified the product branch before M3 work: M0 baseline audit, M1 forward-only audit fix, and M2 multi-tenant schema/security all have recorded acceptance evidence. M0 residual exclusions (live-model and most Firestore integration coverage) remain explicitly excluded, not silently promoted to passing.
+- Confirmed M2 local PostgreSQL workflow, M0 clean migration/schema workflow, general Python workflow, and Firestore workflow were green on the M2 closeout head. M1's dedicated workflow was re-triggered by later migration changes and must be checked again.
+- Added forward-only migration 20270101000300_m3_service_primitives.sql. It adds a private RLS-protected quota counter table, atomic quota function, safe current-user membership listing, organization-scoped auth email lookup, race-safe ticket numbering, and requester resolved-ticket reopen RLS support.
+- Added src/m3_services.py with tenant-bound membership checks, ticket create/list/detail/update/comment, version conflict handling, state transitions, transactional idempotency for ticket/comment creation, ticket quota enforcement, persistent chat quota reservation primitive, audit events, and transactional notification outbox writes.
+- Added src/m3_api.py with strict Pydantic models, generic request-ID error envelopes, optional JWKS verification with conservative remote Auth fallback, and the current versioned /v1/me and ticket endpoints. Mounted these routes in src/web_app.py and included PATCH/CORS headers.
+- Added unit and local PostgreSQL tests for strict validation, role hierarchy, idempotency body conflicts, concurrent duplicate ticket creation, state transitions, stale versions, requester restrictions, non-member 404 behavior, audit/outbox rows, and persistent quota buckets.
+- Added .github/workflows/m3-services.yml to apply the complete migration chain to disposable local Supabase and run the M2/M3 security and service tests. Updated M0/M2 schema verification for the fifth migration and 16th application table. Updated the M1 workflow to keep the M3 migration out of its isolated three-migration regression path.
+- Added docs/M3_SERVICES_API.md and docs/HANDOFF.md. Signing-key confirmation and production app_api credential remain human-managed blockers; no secret was written.
+- **Not accepted yet:** workspace/invitation/conversation/member/admin/export/deletion routes; full route × role matrix; global token budget and coordinated CHAT_ENABLED switch; edge/Auth IP limits; full idempotency coverage for every create; full API quota enforcement at the chat entry point; and passing M3 acceptance evidence. These remain unchecked.
+- CI run for the initial M3 workflow was queued as run 53083705918. Later source/test changes were committed after that run was queued; inspect the latest branch-head run before using it as acceptance evidence.
+- No hosted database migration, production/preview deployment, hosted configuration change, or merge to main was performed.
+- **Next exact action:** inspect M3 workflow output on the latest branch head, fix failures without weakening controls, then add the remaining M3 route/service workflows and role/concurrency acceptance tests before closing M3.
