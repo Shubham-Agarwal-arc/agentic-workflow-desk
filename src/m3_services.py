@@ -817,3 +817,43 @@ class ConversationService:
             if row is None:
                 raise ServiceError("not_found", "Conversation not found.", 404)
             _audit(conn, org_id, user_id, "conversation.deleted", "conversation", str(conversation_id), request_id)
+
+
+class GlobalTokenBudgetService:
+    def __init__(self, pool: TenantConnectionPool):
+        self.pool = pool
+
+    def reserve(self, user_id: UUID, org_id: UUID, *,
+                daily_budget: int, reserved_tokens: int = 4000) -> UUID:
+        if isinstance(daily_budget, bool) or not isinstance(daily_budget, int) or daily_budget < 1:
+            raise ServiceError("configuration_error", "DAILY_TOKEN_BUDGET must be a positive integer.", 503)
+        if isinstance(reserved_tokens, bool) or not isinstance(reserved_tokens, int) or not 1 <= reserved_tokens <= daily_budget:
+            raise ServiceError("validation_error", "Invalid token reservation.")
+        with self.pool.transaction(user_id, org_id) as conn:
+            _membership(conn, user_id, org_id)
+            try:
+                row = conn.execute(
+                    "SELECT app.reserve_global_token_budget(%s, %s) AS reservation_id",
+                    (daily_budget, reserved_tokens),
+                ).fetchone()
+            except Exception as error:
+                if getattr(error, "sqlstate", None) == "54000":
+                    raise ServiceError("quota_exceeded", "Global daily token budget exhausted.", 429) from error
+                raise
+            return row["reservation_id"]
+
+    def settle(self, user_id: UUID, org_id: UUID, reservation_id: UUID, *,
+               actual_tokens: int) -> None:
+        if isinstance(actual_tokens, bool) or not isinstance(actual_tokens, int) or actual_tokens < 0:
+            raise ServiceError("validation_error", "actual_tokens must be a non-negative integer.")
+        with self.pool.transaction(user_id, org_id) as conn:
+            _membership(conn, user_id, org_id)
+            try:
+                conn.execute(
+                    "SELECT app.settle_global_token_budget(%s, %s)",
+                    (reservation_id, actual_tokens),
+                )
+            except Exception as error:
+                if getattr(error, "sqlstate", None) == "22023":
+                    raise ServiceError("invalid_reservation", "Token reservation is invalid or already settled.", 409) from error
+                raise
