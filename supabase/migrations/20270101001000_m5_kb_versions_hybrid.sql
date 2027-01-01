@@ -79,6 +79,25 @@ REVOKE ALL PRIVILEGES ON public.kb_document_versions
   FROM PUBLIC, anon, authenticated, app_api;
 GRANT SELECT, INSERT, UPDATE ON public.kb_document_versions TO app_api;
 
+-- Requesters may read only the active published version of a published
+-- document. Admins/owners retain access to drafts and historical versions.
+DROP POLICY kb_chunks_read ON public.kb_chunks;
+CREATE POLICY kb_chunks_read ON public.kb_chunks
+FOR SELECT TO app_api
+USING (
+  org_id = app.org_id()
+  AND app.role() IS NOT NULL
+  AND EXISTS (
+    SELECT 1 FROM public.kb_documents d
+    WHERE d.org_id = kb_chunks.org_id
+      AND d.id = kb_chunks.document_id
+      AND (
+        (d.status = 'published' AND kb_chunks.version = d.current_version)
+        OR app.role() IN ('admin', 'owner')
+      )
+  )
+);
+
 CREATE POLICY kb_document_versions_read ON public.kb_document_versions
 FOR SELECT TO app_api
 USING (
