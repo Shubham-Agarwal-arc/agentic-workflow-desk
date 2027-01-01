@@ -1,0 +1,305 @@
+"""Versioned M3 HTTP surface for the first transactional service slice.
+
+JWT verification uses asymmetric Supabase JWKS when SUPABASE_JWKS_URL is
+configured and SUPABASE_JWT_MODE=jwks. Until a project has confirmed asymmetric
+keys, the conservative Auth /auth/v1/user validation path remains available.
+"""
+from __future__ import annotations
+
+import json
+import os
+import uuid
+from functools import lru_cache
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from starlette.requests import Request as StarletteRequest
+from starlette.responses import JSONResponse
+
+from src.m3_services import ServiceError, TicketService
+from src.tenant_db import TenantConnectionPool
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class TicketCreate(StrictModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(min_length=1, max_length=20000)
+    priority: str = "medium"
+
+    @field_validator("title", "description")
+    @classmethod
+    def nonblank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be blank")
+        return value.strip()
+
+    @field_validator("priority")
+    @classmethod
+    def valid_priority(cls, value: str) -> str:
+        if value not in {"low", "medium", "high"}:
+            raise ValueError("priority must be low, medium, or high")
+        return value
+
+
+class TicketPatch(StrictModel):
+    expected_version: int = Field(ge=1)
+    status: str | None = None
+    priority: str | None = None
+    assignee_id: UUID | None = None
+
+
+class CommentCreate(StrictModel):
+    body: str = Field(min_length=1, max_length=10000)
+    internal: bool = False
+
+    @field_validator("body")
+    @classmethod
+    def nonblank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be blank")
+        return value.strip()
+
+
+def _pool() -> TenantConnectionPool:
+    database_url = os.getenv("DATABASE_URL", "").strip()
+    if not database_url:
+        # M2's historical environment name is retained for local compatibility.
+        database_url = os.getenv("SUPABASE_DB_URL", "").strip()
+    if not database_url:
+        raise RuntimeError("DATABASE_URL must be configured with the app_api role")
+    return TenantConnectionPool(
+        database_url,
+        min_size=int(os.getenv("DB_POOL_MIN_SIZE", "1")),
+        max_size=int(os.getenv("DB_POOL_MAX_SIZE", "10")),
+        timeout=float(os.getenv("DB_POOL_TIMEOUT_SECONDS", "5")),
+        sslmode=os.getenv("DB_SSLMODE", "require"),
+    )
+
+
+@lru_cache(maxsize=1)
+def services() -> TicketService:
+    return TicketService(_pool())
+
+
+def _verified_subject(request: StarletteRequest) -> UUID:
+    scheme, separator, token = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not separator or not token or len(token) > 8192:
+        raise ServiceError("unauthorized", "Valid bearer credentials are required.", 401)
+
+    base = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    if not base.startswith("https://"):
+        raise ServiceError("auth_unavailable", "Authentication service is unavailable.", 503)
+
+    mode = os.getenv("SUPABASE_JWT_MODE", "remote").strip().lower()
+    if mode == "jwks":
+        jwks_url = os.getenv("SUPABASE_JWKS_URL", "").strip()
+        if not jwks_url.startswith("https://"):
+            raise ServiceError("auth_unavailable", "JWT verification is not configured.", 503)
+        try:
+            import jwt
+            from jwt import PyJWKClient
+            signing_key = PyJWKClient(jwks_url, cache_jwk_set=True, lifespan=300).get_signing_key_from_jwt(token)
+            algorithm = signing_key.key_type
+            header = jwt.get_unverified_header(token)
+            allowed = {"RS256", "ES256", "EdDSA"}
+            if header.get("alg") not in allowed:
+                raise ServiceError("unauthorized", "Invalid bearer credentials.", 401)
+            claims = jwt.decode(
+                token,
+                signing_key.key,
+                algorithms=[header["alg"]],
+                audience="authenticated",
+                issuer=f"{base}/auth/v1",
+                options={"require": ["exp", "iat", "sub", "iss", "aud"]},
+            )
+            subject = UUID(claims["sub"])
+            if not isinstance(claims.get("email", ""), str):
+                raise ValueError("invalid email claim")
+            return subject
+        except ServiceError:
+            raise
+        except Exception as error:
+            raise ServiceError("unauthorized", "Invalid bearer credentials.", 401) from error
+
+    if mode != "remote":
+        raise ServiceError("auth_unavailable", "Unsupported JWT verification mode.", 503)
+    publishable_key = os.getenv("SUPABASE_PUBLISHABLE_KEY", "").strip()
+    if not publishable_key:
+        raise ServiceError("auth_unavailable", "Authentication service is unavailable.", 503)
+    auth_request = Request(
+        f"{base}/auth/v1/user",
+        headers={"apikey": publishable_key, "Authorization": f"Bearer {token}", "Accept": "application/json"},
+        method="GET",
+    )
+    try:
+        with urlopen(auth_request, timeout=5) as response:
+            user = json.loads(response.read(16384))
+        return UUID(user["id"])
+    except HTTPError as error:
+        if error.code in (400, 401, 403):
+            raise ServiceError("unauthorized", "Invalid bearer credentials.", 401) from error
+        raise ServiceError("auth_unavailable", "Authentication service is unavailable.", 503) from error
+    except (URLError, TimeoutError, OSError, ValueError, KeyError, TypeError) as error:
+        raise ServiceError("auth_unavailable", "Authentication service is unavailable.", 503) from error
+
+
+def _request_id(request: StarletteRequest) -> str:
+    supplied = request.headers.get("x-request-id", "").strip()
+    if supplied and len(supplied) <= 160 and all(ch.isalnum() or ch in "-_." for ch in supplied):
+        return supplied
+    return str(uuid.uuid4())
+
+
+def _error(error: ServiceError, request_id: str) -> JSONResponse:
+    return JSONResponse(
+        {"error": {"code": error.code, "message": error.message, "request_id": request_id}},
+        status_code=error.status,
+    )
+
+
+async def _payload(request: StarletteRequest, model: type[BaseModel]):
+    declared = request.headers.get("content-length")
+    if declared:
+        try:
+            if int(declared) > 65536:
+                raise ServiceError("payload_too_large", "Request body is too large.", 413)
+        except ValueError as error:
+            raise ServiceError("invalid_request", "Invalid content length.", 400) from error
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 65536:
+            raise ServiceError("payload_too_large", "Request body is too large.", 413)
+        body.extend(chunk)
+    try:
+        data = json.loads(body)
+        return model.model_validate(data)
+    except (json.JSONDecodeError, UnicodeDecodeError, ValidationError, ValueError, TypeError) as error:
+        raise ServiceError("validation_error", "Request body is invalid.", 422) from error
+
+
+def _org_id(request: StarletteRequest) -> UUID:
+    try:
+        return UUID(request.path_params["org_id"])
+    except (ValueError, KeyError, TypeError) as error:
+        raise ServiceError("not_found", "Organization not found.", 404) from error
+
+
+async def me(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = _verified_subject(request)
+        with _pool().transaction(user_id, None) as conn:
+            rows = conn.execute("SELECT * FROM app.list_my_memberships()").fetchall()
+            memberships = [
+                {"org_id": str(row["org_id"]), "name": row["organization_name"],
+                 "slug": row["slug"], "role": row["role"], "status": row["status"]}
+                for row in rows
+            ]
+        return JSONResponse({"user_id": str(user_id), "memberships": memberships})
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def create_ticket(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = _verified_subject(request)
+        org_id = _org_id(request)
+        payload = await _payload(request, TicketCreate)
+        result = services().create(
+            user_id, org_id, title=payload.title, description=payload.description,
+            priority=payload.priority,
+            idempotency_key=request.headers.get("idempotency-key", ""),
+            request_id=request_id,
+        )
+        return JSONResponse(result, status_code=201)
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def list_tickets(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = _verified_subject(request)
+        org_id = _org_id(request)
+        raw_limit = request.query_params.get("limit", "50")
+        raw_cursor = request.query_params.get("cursor")
+        try:
+            limit = int(raw_limit)
+            cursor = int(raw_cursor) if raw_cursor is not None else None
+        except ValueError as error:
+            raise ServiceError("validation_error", "Invalid pagination cursor or limit.", 422) from error
+        queue = request.query_params.get("queue", "false").lower() == "true"
+        items = services().list(user_id, org_id, cursor=cursor, limit=limit, queue=queue)
+        next_cursor = items[-1]["number"] if len(items) == limit else None
+        return JSONResponse({"items": items, "next_cursor": next_cursor})
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def get_ticket(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = _verified_subject(request)
+        org_id = _org_id(request)
+        number = int(request.path_params["number"])
+        return JSONResponse(services().get(user_id, org_id, number))
+    except (ValueError, TypeError):
+        return _error(ServiceError("not_found", "Ticket not found.", 404), request_id)
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def update_ticket(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = _verified_subject(request)
+        org_id = _org_id(request)
+        number = int(request.path_params["number"])
+        payload = await _payload(request, TicketPatch)
+        result = services().update(
+            user_id, org_id, number, expected_version=payload.expected_version,
+            status=payload.status, priority=payload.priority,
+            assignee_id=payload.assignee_id, request_id=request_id,
+        )
+        return JSONResponse(result)
+    except (ValueError, TypeError):
+        return _error(ServiceError("not_found", "Ticket not found.", 404), request_id)
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def create_comment(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = _verified_subject(request)
+        org_id = _org_id(request)
+        number = int(request.path_params["number"])
+        payload = await _payload(request, CommentCreate)
+        result = services().add_comment(
+            user_id, org_id, number, body=payload.body, internal=payload.internal,
+            idempotency_key=request.headers.get("idempotency-key", ""),
+            request_id=request_id,
+        )
+        return JSONResponse(result, status_code=201)
+    except (ValueError, TypeError):
+        return _error(ServiceError("not_found", "Ticket not found.", 404), request_id)
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
