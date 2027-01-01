@@ -176,8 +176,7 @@ async def _payload(request: StarletteRequest, model: type[BaseModel]):
             raise ServiceError("payload_too_large", "Request body is too large.", 413)
         body.extend(chunk)
     try:
-        data = json.loads(body)
-        return model.model_validate(data)
+        return model.model_validate_json(bytes(body))
     except (json.JSONDecodeError, UnicodeDecodeError, ValidationError, ValueError, TypeError) as error:
         raise ServiceError("validation_error", "Request body is invalid.", 422) from error
 
