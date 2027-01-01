@@ -992,7 +992,13 @@ def test_m3_invitation_create_and_accept_are_email_bound_and_idempotent(tenant_d
             (ids["org_a"], ids["owner_b"]),
         ).fetchone()
         assert membership == {"role": "agent", "status": "active"}
-
+        outbox_state = admin.execute(
+            """SELECT cancelled_at FROM public.email_outbox
+               WHERE org_id = %s AND template = 'invitation'
+                 AND payload->>'invitation_id' = %s""",
+            (ids["org_a"], invite["id"]),
+        ).fetchone()
+        assert outbox_state["cancelled_at"] is not None
 
 
 @pytest.mark.m3_services
