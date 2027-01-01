@@ -32,7 +32,7 @@ CREATE FUNCTION app.guard_kb_document_version()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = ''
-AS $
+AS $m5$
 BEGIN
   IF NEW.org_id IS DISTINCT FROM OLD.org_id
      OR NEW.document_id IS DISTINCT FROM OLD.document_id
@@ -59,7 +59,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END
-$;
+$m5$;
 
 CREATE TRIGGER kb_document_versions_immutable
 BEFORE UPDATE ON public.kb_document_versions
