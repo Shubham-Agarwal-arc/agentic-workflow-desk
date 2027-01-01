@@ -3,8 +3,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential \
     && rm -rf /var/lib/apt/lists/*
-COPY requirements.txt requirements.firestore.txt requirements.inference.txt requirements.supabase.txt ./
-RUN python -m pip install --upgrade pip && python -m pip install --require-hashes -r requirements.txt && python -m pip install -r requirements.firestore.txt -r requirements.inference.txt -r requirements.supabase.txt
+COPY requirements.txt requirements.firestore.txt requirements.inference.txt requirements.supabase.txt requirements.m5-onnx.txt ./
+RUN python -m pip install --upgrade pip && python -m pip install --require-hashes -r requirements.txt && python -m pip install -r requirements.m5-onnx.txt -r requirements.firestore.txt -r requirements.inference.txt -r requirements.supabase.txt
 COPY . .
 RUN useradd --create-home --uid 10001 appuser && mkdir -p /app/data && chown -R appuser:appuser /app
 USER appuser
