@@ -195,10 +195,10 @@
 - [x] Add immutable version metadata, versioned chunks, a draft-to-published-only version transition trigger, and transactional version indexing.
 - [x] Add tenant-scoped pgvector + full-text reciprocal-rank-fusion retrieval, capped at five passages.
 - [x] Tighten chunk RLS so requesters can read only the active published version; admin/owner preview retains draft/history access.
-- [ ] Complete end-to-end citation validation, citation API/UI rendering, and adversarial cross-tenant citation tests.
+- [x] Add a tenant-checked exact-passage citation API endpoint; [ ] complete model-output citation validation, frontend citation UI and adversarial cross-tenant citation tests.
 - [ ] Add controlled sample-KB seeding and compare hybrid retrieval against the frozen 20-query baseline.
-- [ ] Add local PostgreSQL acceptance tests for tenant isolation, roles, versioning, publication/rollback, atomic indexing, limits, ranking, citations and concurrent updates.
-- [x] Add a dedicated M5 CI workflow for unit checks and clean local Supabase migration/security assertions; verify the workflow is green and add M0–M4 regression evidence before M5 closeout.
+- [x] Add local PostgreSQL acceptance coverage for tenant isolation, roles, versioning, publication/rollback, idempotency, immutable metadata, archived retrieval and citation access; [ ] run it green and extend atomic-indexing/concurrency coverage.
+- [x] Add a dedicated M5 CI workflow for unit checks, ONNX runtime smoke, clean local Supabase migration/security assertions and PostgreSQL lifecycle tests; [ ] verify corrected workflow green and add M0–M4 regression evidence before M5 closeout.
 
 ### First implementation slice — committed, validation pending
 
