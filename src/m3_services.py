@@ -117,18 +117,23 @@ class TicketService:
         """Atomically reserve the configured persistent chat request buckets."""
         with self.pool.transaction(user_id, org_id) as conn:
             _membership(conn, user_id, org_id)
-            conn.execute(
-                "SELECT app.consume_quota('user_minute', %s, 10, 60)",
-                (user_id,),
-            )
-            conn.execute(
-                "SELECT app.consume_quota('user_day', %s, 100, 86400)",
-                (user_id,),
-            )
-            conn.execute(
-                "SELECT app.consume_quota('org_day', %s, 1000, 86400)",
-                (org_id,),
-            )
+            try:
+                conn.execute(
+                    "SELECT app.consume_quota('user_minute', %s, 10, 60)",
+                    (user_id,),
+                )
+                conn.execute(
+                    "SELECT app.consume_quota('user_day', %s, 100, 86400)",
+                    (user_id,),
+                )
+                conn.execute(
+                    "SELECT app.consume_quota('org_day', %s, 1000, 86400)",
+                    (org_id,),
+                )
+            except Exception as error:
+                if getattr(error, "sqlstate", None) == "54000":
+                    raise ServiceError("quota_exceeded", "Chat request quota exceeded.", 429) from error
+                raise
 
     def create(self, user_id: UUID, org_id: UUID, *, title: str, description: str,
                priority: str = "medium", idempotency_key: str,
@@ -147,10 +152,15 @@ class TicketService:
             digest, replay = _idempotency_begin(conn, org_id, user_id, idempotency_key, request)
             if replay is not None:
                 return replay
-            conn.execute(
-                "SELECT app.consume_quota('ticket_user_day', %s, 20, 86400)",
-                (user_id,),
-            )
+            try:
+                conn.execute(
+                    "SELECT app.consume_quota('ticket_user_day', %s, 20, 86400)",
+                    (user_id,),
+                )
+            except Exception as error:
+                if getattr(error, "sqlstate", None) == "54000":
+                    raise ServiceError("quota_exceeded", "Daily ticket limit reached.", 429) from error
+                raise
             number = conn.execute("SELECT app.next_ticket_number() AS number").fetchone()["number"]
             row = conn.execute(
                 """INSERT INTO public.tickets
