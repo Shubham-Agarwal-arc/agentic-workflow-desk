@@ -95,7 +95,7 @@ def test_m5_tenant_lifecycle_versions_citations_and_hybrid_retrieval():
         assert created_a["chunk_count"] >= 1
         replayed = service.create_document(
             admin_a, org_a, title="vpn.md",
-            content="# VPN setup\\n\\nUse the managed VPN client and MFA.",
+            content="# VPN setup\n\nUse the managed VPN client and MFA.",
             idempotency_key=f"m5-create-a-{suffix}",
         )
         assert replayed["id"] == created_a["id"]
