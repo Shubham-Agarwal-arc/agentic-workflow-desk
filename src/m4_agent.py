@@ -119,3 +119,34 @@ async def invoke_with_budget(
             budget.settle, user_id, org_id, reservation_id,
             actual_tokens=settle_amount,
         )
+
+
+def build_in_process_read_tools(ticket_service: Any, *, user_id: Any, org_id: Any) -> list[Any]:
+    """Build read-only LangChain tools bound to verified server-side identity.
+
+    The model cannot supply or override the user or organization identifiers.
+    No MCP subprocess is started and no tool in this factory mutates a ticket.
+    """
+    from langchain_core.tools import tool
+
+    @tool
+    def list_my_tickets() -> str:
+        """List the authenticated user's tickets in the active organization."""
+        rows = ticket_service.list(user_id, org_id, limit=20, queue=False)
+        return str(rows)
+
+    @tool
+    def get_my_ticket(number: int) -> str:
+        """Read one ticket by its positive organization-local ticket number."""
+        if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+            return "Invalid ticket number."
+        try:
+            return str(ticket_service.get(user_id, org_id, number))
+        except Exception as error:
+            # Do not leak database/provider internals through a tool result.
+            from src.m3_services import ServiceError
+            if isinstance(error, ServiceError) and error.status == 404:
+                return "Ticket not found."
+            raise
+
+    return [list_my_tickets, get_my_ticket]
