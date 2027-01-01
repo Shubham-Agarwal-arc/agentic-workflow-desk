@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.concurrency import run_in_threadpool
@@ -73,8 +74,18 @@ async def list_documents(request: StarletteRequest) -> JSONResponse:
         user_id = await run_in_threadpool(m3_api._verified_subject, request)
         org_id = m3_api._org_id(request)
         limit = m3_api._page_limit(request)
-        items = await run_in_threadpool(knowledge().list_documents, user_id, org_id, limit=limit)
-        return JSONResponse({"items": items})
+        cursor_value = request.query_params.get("cursor")
+        try:
+            cursor = UUID(cursor_value) if cursor_value else None
+        except (ValueError, TypeError):
+            raise ServiceError("validation_error", "Invalid KB cursor.", 422)
+        items = await run_in_threadpool(
+            knowledge().list_documents, user_id, org_id, cursor=cursor, limit=limit
+        )
+        has_more = len(items) > limit
+        visible = items[:limit]
+        next_cursor = visible[-1]["id"] if has_more and visible else None
+        return JSONResponse({"items": visible, "next_cursor": next_cursor})
     except ServiceError as error:
         return _error(error, request_id)
     except Exception:
@@ -181,6 +192,7 @@ async def rollback_document(request: StarletteRequest) -> JSONResponse:
         payload = await m3_api._payload(request, KnowledgeVersionAction)
         result = await run_in_threadpool(
             knowledge().rollback, user_id, org_id, document_id, payload.version,
+            idempotency_key=request.headers.get("idempotency-key", ""),
             request_id=request_id,
         )
         return JSONResponse(result, status_code=201)
