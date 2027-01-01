@@ -360,3 +360,80 @@ def test_answer_conversation_persists_user_and_assistant_and_uses_org_retrieval(
     assert result["citations"] == [{"id": "chunk-1", "title": "VPN guide"}]
     assert retrieved == [("verified-org", "How do I connect VPN?", 5)]
     assert [item[0] for item in calls] == ["user", "get", "assistant"]
+
+
+def test_pending_action_service_creates_draft_without_creating_ticket():
+    from datetime import datetime, timezone
+    from src.m4_agent import PendingTicketActionService
+
+    captured = {}
+
+    class Connection:
+        def execute(self, sql, params):
+            captured["sql"] = sql
+            captured["params"] = params
+            return self
+
+        def fetchone(self):
+            return {
+                "action_id": "action-1",
+                "expires_at": datetime(2027, 1, 1, 12, 15, tzinfo=timezone.utc),
+            }
+
+    class Pool:
+        class Transaction:
+            def __enter__(self):
+                return Connection()
+
+            def __exit__(self, *args):
+                return False
+
+        def transaction(self, user_id, org_id):
+            captured["identity"] = (user_id, org_id)
+            return self.Transaction()
+
+    service = PendingTicketActionService(Pool())
+    action = service.create(
+        "verified-user", "verified-org", "conversation-1",
+        title="VPN access", description="VPN disconnects repeatedly", priority="high",
+    )
+    assert action["id"] == "action-1"
+    assert action["expires_at"].endswith("+00:00")
+    assert "app.create_pending_ticket" in captured["sql"]
+    assert captured["identity"] == ("verified-user", "verified-org")
+
+
+def test_draft_tool_only_creates_pending_action_and_is_server_identity_bound():
+    from src.m4_agent import build_in_process_read_tools
+
+    created = []
+    drafted = []
+
+    class TicketService:
+        def list(self, *args, **kwargs):
+            return []
+
+        def get(self, *args):
+            return {}
+
+    class PendingService:
+        def create(self, user_id, org_id, conversation_id, **kwargs):
+            created.append((user_id, org_id, conversation_id, kwargs))
+            return {"id": "action-1", "expires_at": "2027-01-01T12:15:00+00:00"}
+
+    tools = build_in_process_read_tools(
+        TicketService(), user_id="verified-user", org_id="verified-org",
+        pending_action_service=PendingService(), conversation_id="conversation-1",
+        drafted_actions=drafted,
+    )
+    draft = next(item for item in tools if item.name == "draft_ticket")
+    result = draft.invoke({
+        "title": "VPN access", "description": "VPN disconnects repeatedly",
+        "priority": "high",
+    })
+    assert "awaiting_user_confirmation" in result
+    assert created == [(
+        "verified-user", "verified-org", "conversation-1",
+        {"title": "VPN access", "description": "VPN disconnects repeatedly", "priority": "high"},
+    )]
+    assert drafted[0]["id"] == "action-1"
