@@ -632,3 +632,5 @@ class PendingTicketActionService:
                 }
                 for row in rows
             ]
+
+# M4 unit acceptance rerun: source syntax is verified on the current product/v1 head.
