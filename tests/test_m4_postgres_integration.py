@@ -11,6 +11,7 @@ import pytest
 
 psycopg = pytest.importorskip("psycopg")
 from psycopg.conninfo import make_conninfo
+from psycopg import sql
 from psycopg.rows import dict_row
 
 from src.m3_services import ServiceError
@@ -36,7 +37,7 @@ def test_m4_pending_ticket_actions_are_tenant_scoped_atomic_and_single_use():
     password = secrets.token_urlsafe(32)
 
     with psycopg.connect(admin_url, autocommit=True) as admin:
-        admin.execute("ALTER ROLE app_api PASSWORD %s", (password,))
+        admin.execute(sql.SQL("ALTER ROLE app_api PASSWORD {}").format(sql.Literal(password)))
     app_url = make_conninfo(admin_url, user="app_api", password=password)
     pool = TenantConnectionPool(app_url, min_size=1, max_size=4, sslmode="disable")
     service = PendingTicketActionService(pool)
@@ -58,12 +59,12 @@ def test_m4_pending_ticket_actions_are_tenant_scoped_atomic_and_single_use():
                    VALUES (%s, 'M4 Alpha', %s), (%s, 'M4 Beta', %s)""",
                 (org_a, f"m4-alpha-{suffix}", org_b, f"m4-beta-{suffix}"),
             )
-            admin.executemany(
+            admin.cursor().executemany(
                 """INSERT INTO public.memberships(org_id, user_id, role, status)
                    VALUES (%s, %s, 'requester', 'active')""",
                 [(org_a, user_a), (org_b, user_b)],
             )
-            admin.executemany(
+            admin.cursor().executemany(
                 """INSERT INTO public.conversations(id, org_id, user_id, title)
                    VALUES (%s, %s, %s, 'M4 acceptance')""",
                 [(conversation_a, org_a, user_a), (conversation_b, org_b, user_b)],
