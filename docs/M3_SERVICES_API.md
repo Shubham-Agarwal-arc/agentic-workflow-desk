@@ -17,7 +17,8 @@
   - race-safe organization ticket-number allocation through a narrow SECURITY DEFINER function;
   - organization-scoped email lookup that does not grant app_api direct access to auth.users;
   - current-user membership listing for GET /v1/me;
-  - atomic persistent quota counters for per-user minute/day, organization day, per-user ticket/day and per-organization invitation/day buckets;\n  - global daily token-budget reservation/settlement with no direct app_api table access;
+  - atomic persistent quota counters for per-user minute/day, organization day, per-user ticket/day and per-organization invitation/day buckets;
+  - global daily token-budget reservation/settlement with no direct app_api table access;
   - RLS on the quota table and no direct table grants to app_api;
   - requester RLS allowance for resolved-ticket reopen, with the 14-day check kept in the service;
   - user-scoped idempotency storage for pre-membership workspace and invitation acceptance flows;
@@ -28,7 +29,8 @@
 - Added strict Pydantic request models and generic request-ID error envelopes for the routes currently mounted.
 - Added optional asymmetric Supabase JWKS verification. Remote Auth /auth/v1/user validation remains the default until the project's signing-key type is confirmed; do not switch to JWKS mode based on assumption.
 - Mounted GET /v1/me; POST /v1/orgs; invitation create/list/revoke/accept; member list/update/suspend and owner transfer; audit and usage reads; conversation create/list/read/delete and user-message persistence; ticket create/list/read/update and comments.
-- Added bounded database-pool configuration and application shutdown cleanup.\n- Added an environment-controlled CHAT_ENABLED kill switch and a global daily token-budget reservation service; model-path reservation/settlement integration remains part of the M4 agent request flow.
+- Added bounded database-pool configuration and application shutdown cleanup.
+- Added an environment-controlled CHAT_ENABLED kill switch and a global daily token-budget reservation service; model-path reservation/settlement integration remains part of the M4 agent request flow.
 - Added unit and local PostgreSQL acceptance tests for strict request validation, role hierarchy, idempotency, concurrent duplicate creates, ticket state transitions, stale versions, requester restrictions, tenant not-found behavior, audit/outbox atomicity and persistent quota counters.
 
 ## Deliberately not claimed complete
