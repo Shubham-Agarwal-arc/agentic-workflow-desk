@@ -120,7 +120,7 @@ async def update_document(request: StarletteRequest) -> JSONResponse:
         user_id = await run_in_threadpool(m3_api._verified_subject, request)
         org_id = m3_api._org_id(request)
         document_id = m3_api._path_uuid(request, "document_id", "Knowledge document not found.")
-        payload = await m3_api._payload(request, KnowledgeDocumentCreate)
+        payload = await m3_api._payload(request, KnowledgeDocumentCreate, max_bytes=(MAX_DOCUMENT_BYTES * 6) + 4096)
         result = await run_in_threadpool(
             knowledge().update_document, user_id, org_id, document_id,
             title=payload.title, content=payload.content,
