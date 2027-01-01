@@ -50,22 +50,22 @@ async def add_conversation_message(request: StarletteRequest) -> JSONResponse:
         async with _M4_REQUEST_SLOTS:
             result = await asyncio.wait_for(
                 answer_conversation(
-                user_id=user_id,
-                org_id=org_id,
-                conversation_id=conversation_id,
-                content=payload.content,
-                idempotency_key=idempotency_key,
-                conversation_service=m3_api.conversations(),
-                conversation_store=M4ConversationStore(pool),
-                ticket_service=m3_api.services(),
-                model=create_chat_model(),
-                budget=GlobalTokenBudgetService(pool),
-                retrieve_for_org=lambda active_org, query, k: retrieve_published_for_org(
-                    pool, user_id, active_org, query, k=k
-                ),
-                daily_budget=daily_budget,
-                pending_action_service=PendingTicketActionService(pool),
-                request_id=request_id,
+                    user_id=user_id,
+                    org_id=org_id,
+                    conversation_id=conversation_id,
+                    content=payload.content,
+                    idempotency_key=idempotency_key,
+                    conversation_service=m3_api.conversations(),
+                    conversation_store=M4ConversationStore(pool),
+                    ticket_service=m3_api.services(),
+                    model=create_chat_model(),
+                    budget=GlobalTokenBudgetService(pool),
+                    retrieve_for_org=lambda active_org, query, k: retrieve_published_for_org(
+                        pool, user_id, active_org, query, k=k
+                    ),
+                    daily_budget=daily_budget,
+                    pending_action_service=PendingTicketActionService(pool),
+                    request_id=request_id,
                 ),
                 timeout=65.0,
             )
