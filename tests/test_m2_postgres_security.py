@@ -6,6 +6,8 @@ import hashlib
 import os
 import secrets
 import uuid
+from uuid import UUID
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import date
 from urllib.parse import urlparse
@@ -276,6 +278,42 @@ def _api(tenant_db, user_id, org_id):
 
 def _count(conn, table: str) -> int:
     return conn.execute(f"SELECT count(*) AS n FROM public.{table}").fetchone()["n"]
+
+
+def _create_test_member(tenant_db, org_id, *, role="requester"):
+    """Create an isolated Auth user/member for stateful quota tests."""
+    user_id = uuid.uuid4()
+    email = f"quota-{user_id.hex}@example.test"
+    with psycopg.connect(tenant_db["admin_url"]) as admin:
+        admin.execute(
+            """INSERT INTO auth.users
+               (id, aud, role, email, email_confirmed_at, created_at, updated_at)
+               VALUES (%s, 'authenticated', 'authenticated', %s, now(), now(), now())""",
+            (user_id, email),
+        )
+        admin.execute(
+            "INSERT INTO public.profiles(user_id, display_name) VALUES (%s, %s)",
+            (user_id, "Quota Test"),
+        )
+        admin.execute(
+            """INSERT INTO public.memberships(org_id, user_id, role, status)
+               VALUES (%s, %s, %s, 'active')""",
+            (org_id, user_id, role),
+        )
+    return user_id
+
+
+def _quota_snapshot(tenant_db, org_id, user_id):
+    with psycopg.connect(tenant_db["admin_url"], row_factory=dict_row) as admin:
+        rows = admin.execute(
+            """SELECT scope, sum(requests) AS requests FROM public.quota_counters
+               WHERE org_id = %s AND (
+                 (scope IN ('user_minute', 'user_day') AND subject_id = %s)
+                 OR (scope = 'org_day' AND subject_id = %s)
+               ) GROUP BY scope""",
+            (org_id, user_id, org_id),
+        ).fetchall()
+    return {row["scope"]: row["requests"] for row in rows}
 
 
 def test_app_api_is_a_non_owner_non_bypass_role_and_all_tenant_tables_force_rls(tenant_db):
@@ -637,6 +675,16 @@ def test_m3_ticket_create_is_idempotent_and_writes_audit_and_outbox(tenant_db):
         )
         assert first == replay
         assert first["number"] == 2
+        updated = service.update(
+            ids["agent"], ids["org_a"], first["number"],
+            expected_version=1, status="in_progress",
+        )
+        comment = service.add_comment(
+            ids["agent"], ids["org_a"], first["number"],
+            body="We are investigating.", internal=False,
+            idempotency_key="m3-create-comment-outbox",
+        )
+        assert updated["status"] == "in_progress"
 
     with psycopg.connect(tenant_db["admin_url"], row_factory=dict_row) as admin:
         assert admin.execute(
@@ -650,12 +698,75 @@ def test_m3_ticket_create_is_idempotent_and_writes_audit_and_outbox(tenant_db):
                  AND target_id = %s""",
             (ids["org_a"], first["id"]),
         ).fetchone()["n"] == 1
+        payloads = {
+            row["template"]: row["payload"]
+            for row in admin.execute(
+                """SELECT template, payload FROM public.email_outbox
+                   WHERE org_id = %s AND (
+                     payload->>'ticket_id' = %s OR payload->>'ticket_number' = %s
+                   ) ORDER BY created_at""",
+                (ids["org_a"], first["id"], str(first["number"])),
+            ).fetchall()
+        }
+        assert payloads["ticket_created"] == {
+            "ticket_number": first["number"], "ticket_id": first["id"],
+        }
+        assert payloads["ticket_updated"] == {
+            "ticket_number": first["number"], "status": "in_progress",
+        }
+        assert payloads["ticket_comment"] == {
+            "ticket_number": first["number"], "comment_id": comment["id"],
+        }
+
+
+@pytest.mark.m3_services
+def test_m3_ticket_and_idempotency_roll_back_when_outbox_insert_fails(tenant_db):
+    from src.m3_services import TicketService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    title = "Outbox failure atomicity"
+    key = "m3-outbox-rollback"
+    request_id = "m3-outbox-rollback-request"
+    with psycopg.connect(tenant_db["admin_url"]) as admin:
+        admin.execute(
+            """CREATE OR REPLACE FUNCTION public.awd_test_fail_email_outbox()
+               RETURNS trigger LANGUAGE plpgsql AS $$
+               BEGIN RAISE EXCEPTION 'intentional outbox test failure'; END $$"""
+        )
+        admin.execute(
+            """CREATE TRIGGER awd_test_fail_email_outbox
+               BEFORE INSERT ON public.email_outbox
+               FOR EACH ROW EXECUTE FUNCTION public.awd_test_fail_email_outbox()"""
+        )
+    try:
+        with TenantConnectionPool(
+            tenant_db["app_url"], min_size=1, max_size=1, timeout=5, sslmode="disable"
+        ) as pool:
+            with pytest.raises(psycopg.Error):
+                TicketService(pool).create(
+                    ids["requester"], ids["org_a"], title=title,
+                    description="The outbox insert must abort the whole transaction.",
+                    idempotency_key=key, request_id=request_id,
+                )
+    finally:
+        with psycopg.connect(tenant_db["admin_url"]) as admin:
+            admin.execute("DROP TRIGGER IF EXISTS awd_test_fail_email_outbox ON public.email_outbox")
+            admin.execute("DROP FUNCTION IF EXISTS public.awd_test_fail_email_outbox()")
+
+    with psycopg.connect(tenant_db["admin_url"], row_factory=dict_row) as admin:
         assert admin.execute(
-            """SELECT count(*) AS n FROM public.email_outbox
-               WHERE org_id = %s AND template = 'ticket_created'
-                 AND payload->>'ticket_id' = %s""",
-            (ids["org_a"], first["id"]),
-        ).fetchone()["n"] == 1
+            "SELECT count(*) AS n FROM public.tickets WHERE org_id = %s AND title = %s",
+            (ids["org_a"], title),
+        ).fetchone()["n"] == 0
+        assert admin.execute(
+            "SELECT count(*) AS n FROM public.idempotency_keys WHERE org_id = %s AND user_id = %s AND key = %s",
+            (ids["org_a"], ids["requester"], key),
+        ).fetchone()["n"] == 0
+        assert admin.execute(
+            "SELECT count(*) AS n FROM public.audit_events WHERE org_id = %s AND request_id = %s",
+            (ids["org_a"], request_id),
+        ).fetchone()["n"] == 0
 
 
 @pytest.mark.m3_services
@@ -742,10 +853,11 @@ def test_m3_requester_cannot_assign_or_change_priority(tenant_db):
 @pytest.mark.m3_services
 def test_m3_persistent_quota_is_atomic_and_enforced(tenant_db):
     ids = tenant_db["ids"]
-    with _api(tenant_db, ids["requester"], ids["org_a"]) as conn:
+    quota_user = _create_test_member(tenant_db, ids["org_a"])
+    with _api(tenant_db, quota_user, ids["org_a"]) as conn:
         conn.execute(
             "SELECT app.consume_quota('user_minute', %s, 1, 60)",
-            (ids["requester"],),
+            (quota_user,),
         )
         with pytest.raises(psycopg.Error) as error:
             with conn.transaction():
@@ -810,22 +922,76 @@ def test_m3_chat_quota_reserves_user_and_organization_buckets(tenant_db):
     from src.tenant_db import TenantConnectionPool
 
     ids = tenant_db["ids"]
+    quota_user = _create_test_member(tenant_db, ids["org_a"])
+    before = _quota_snapshot(tenant_db, ids["org_a"], quota_user)
     with TenantConnectionPool(
         tenant_db["app_url"], min_size=1, max_size=1, timeout=5, sslmode="disable"
     ) as pool:
-        TicketService(pool).consume_chat_quota(ids["requester"], ids["org_a"])
+        service = TicketService(pool)
+        service.consume_chat_quota(quota_user, ids["org_a"])
+        service.consume_chat_quota(quota_user, ids["org_a"])
 
-    with psycopg.connect(tenant_db["admin_url"], row_factory=dict_row) as admin:
-        rows = admin.execute(
-            """SELECT scope, requests FROM public.quota_counters
-               WHERE org_id = %s AND scope IN ('user_minute', 'user_day', 'org_day')""",
-            (ids["org_a"],),
-        ).fetchall()
-        assert {row["scope"]: row["requests"] for row in rows} == {
-            "user_minute": 1,
-            "user_day": 1,
-            "org_day": 1,
-        }
+    after = _quota_snapshot(tenant_db, ids["org_a"], quota_user)
+    assert {
+        scope: after.get(scope, 0) - before.get(scope, 0)
+        for scope in ("user_minute", "user_day", "org_day")
+    } == {"user_minute": 2, "user_day": 2, "org_day": 2}
+
+
+@pytest.mark.m3_services
+def test_m3_chat_quota_rolls_back_earlier_buckets_when_daily_bucket_is_full(tenant_db):
+    from src.m3_services import ServiceError, TicketService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    quota_user = _create_test_member(tenant_db, ids["org_a"])
+    before = _quota_snapshot(tenant_db, ids["org_a"], quota_user)
+    with psycopg.connect(tenant_db["admin_url"]) as admin:
+        admin.execute(
+            """INSERT INTO public.quota_counters
+               (org_id, scope, subject_id, window_start, requests)
+               VALUES (%s, 'user_day', %s,
+                       to_timestamp(floor(extract(epoch FROM now()) / 86400) * 86400), 100)""",
+            (ids["org_a"], quota_user),
+        )
+
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=1, timeout=5, sslmode="disable"
+    ) as pool:
+        with pytest.raises(ServiceError) as error:
+            TicketService(pool).consume_chat_quota(quota_user, ids["org_a"])
+    assert error.value.status == 429
+
+    after = _quota_snapshot(tenant_db, ids["org_a"], quota_user)
+    assert after.get("user_minute", 0) == before.get("user_minute", 0)
+    assert after.get("user_day", 0) == 100
+    assert after.get("org_day", 0) == before.get("org_day", 0)
+
+
+@pytest.mark.m3_services
+def test_m3_chat_quota_concurrent_reservations_stop_at_user_minute_limit(tenant_db):
+    from src.m3_services import ServiceError, TicketService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    quota_user = _create_test_member(tenant_db, ids["org_a"])
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=10, timeout=5, sslmode="disable"
+    ) as pool:
+        service = TicketService(pool)
+
+        def reserve():
+            try:
+                service.consume_chat_quota(quota_user, ids["org_a"])
+                return "accepted"
+            except ServiceError as error:
+                assert error.status == 429
+                return "limited"
+
+        with ThreadPoolExecutor(max_workers=10) as executor:
+            outcomes = list(executor.map(lambda _: reserve(), range(12)))
+    assert outcomes.count("accepted") == 10
+    assert outcomes.count("limited") == 2
 
 
 
@@ -980,7 +1146,10 @@ def test_m3_invitation_create_and_accept_are_email_bound_and_idempotent(tenant_d
                    ORDER BY created_at DESC LIMIT 1""",
                 (ids["org_a"], invite["id"]),
             ).fetchone()
+        assert outbox["payload"]["invitation_id"] == invite["id"]
+        assert outbox["payload"]["role"] == "agent"
         token = outbox["payload"]["token"]
+        assert isinstance(token, str) and len(token) >= 40
         accepted = service.accept(
             ids["owner_b"], token=token, idempotency_key="m3-accept-owner-b",
         )
@@ -1039,6 +1208,32 @@ def test_m3_conversation_create_message_and_read_are_idempotent(tenant_db):
 
 
 @pytest.mark.m3_services
+def test_m3_update_missing_ticket_commits_denied_audit(tenant_db):
+    from src.m3_services import ServiceError, TicketService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    missing_number = 987654
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=1, timeout=5, sslmode="disable"
+    ) as pool:
+        with pytest.raises(ServiceError) as error:
+            TicketService(pool).update(
+                ids["requester"], ids["org_a"], missing_number,
+                expected_version=1, status="closed",
+            )
+    assert error.value.status == 404
+    with psycopg.connect(tenant_db["admin_url"], row_factory=dict_row) as admin:
+        event = admin.execute(
+            """SELECT action, target_id, outcome FROM public.audit_events
+               WHERE org_id = %s AND actor_id = %s AND action = 'ticket.update'
+                 AND target_id = %s ORDER BY created_at DESC LIMIT 1""",
+            (ids["org_a"], ids["requester"], str(missing_number)),
+        ).fetchone()
+    assert event == {"action": "ticket.update", "target_id": str(missing_number), "outcome": "denied"}
+
+
+@pytest.mark.m3_services
 def test_m3_admin_cannot_change_or_remove_an_owner(tenant_db):
     from src.m3_services import OrganizationAdminService, ServiceError
     from src.tenant_db import TenantConnectionPool
@@ -1056,6 +1251,12 @@ def test_m3_admin_cannot_change_or_remove_an_owner(tenant_db):
         with pytest.raises(ServiceError) as remove_error:
             service.remove_member(ids["admin"], ids["org_a"], ids["owner_a"])
         assert remove_error.value.status == 403
+        for unknown_member in (uuid.uuid4(), ids["owner_b"]):
+            with pytest.raises(ServiceError) as missing_error:
+                service.update_member(
+                    ids["admin"], ids["org_a"], unknown_member, role="requester",
+                )
+            assert missing_error.value.status == 404
 
 
 @pytest.mark.m3_services
