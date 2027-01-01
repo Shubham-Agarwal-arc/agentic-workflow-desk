@@ -144,3 +144,12 @@ def test_knowledge_api_models_reject_identity_fields_and_bad_versions():
         KnowledgeVersionAction.model_validate({"version": 0})
     with pytest.raises(ValidationError):
         KnowledgeVersionAction.model_validate({"version": 1, "org_id": "attacker-org"})
+
+
+
+def test_document_validation_enforces_byte_limit_for_multibyte_utf8():
+    content = "é" * ((MAX_DOCUMENT_BYTES // 2) + 1)
+    assert len(content) < MAX_DOCUMENT_BYTES
+    with pytest.raises(ServiceError) as error:
+        validate_document("Unicode document", content)
+    assert error.value.status == 413
