@@ -98,3 +98,5 @@ jobs:
       - name: Stop local Supabase
         if: always() && steps.setup-cli.outcome == 'success'
         run: supabase stop --no-backup
+
+# 2027-01-01: explicitly run the full one-hour local soak before M4.
