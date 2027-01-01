@@ -552,3 +552,12 @@ For each task performed, append:
 - Added acceptance assertions for both audit events.
 - The full M3 schema now contains ten forward migrations (M0–M2 chain plus six M3 migrations) and 19 application tables; M2/M1 regression workflows explicitly move all M3 migrations aside.
 - M3 acceptance is still pending the current full-chain CI run; no milestone is marked complete solely from code being committed.
+
+
+### 2027-01-01 — Current CI queue snapshot (not acceptance)
+
+- M3 full-chain service/API workflow: run 53085107982 — queued.
+- M2 isolated PostgreSQL security regression: run 53085324661 — queued.
+- M1 isolated PostgreSQL audit regression: run 53085320892 — pending.
+- M0 clean baseline workflow: run 53085321011 — queued.
+- These are not passing results. Keep M3 open until the M3 job completes successfully and the M0/M1/M2 regression jobs confirm the isolation changes.
