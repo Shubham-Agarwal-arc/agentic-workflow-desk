@@ -176,6 +176,8 @@ class TicketService:
             return result
 
     def get(self, user_id: UUID, org_id: UUID, number: int) -> dict[str, Any]:
+        denied = False
+        result = None
         with self.pool.transaction(user_id, org_id) as conn:
             role = _membership(conn, user_id, org_id)
             row = conn.execute(
@@ -187,9 +189,15 @@ class TicketService:
             ).fetchone()
             if row is None or (role == "requester" and row["requester_id"] != user_id):
                 _audit(conn, org_id, user_id, "ticket.read", "ticket", str(number), None, "denied")
-                raise ServiceError("not_found", "Ticket not found.", 404)
-            _audit(conn, org_id, user_id, "ticket.read", "ticket", str(row["id"]), None)
-            return _json(row)
+                denied = True
+            else:
+                _audit(conn, org_id, user_id, "ticket.read", "ticket", str(row["id"]), None)
+                result = _json(row)
+        # Exit normally so the denied lookup audit is committed before the
+        # non-disclosing 404 is returned to the caller.
+        if denied:
+            raise ServiceError("not_found", "Ticket not found.", 404)
+        return result
 
     def list(self, user_id: UUID, org_id: UUID, *, cursor: int | None = None,
              limit: int = 50, queue: bool = False) -> list[dict[str, Any]]:
