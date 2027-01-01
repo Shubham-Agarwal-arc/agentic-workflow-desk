@@ -202,8 +202,16 @@ class TicketService:
                 _audit(conn, org_id, user_id, "ticket.read", "ticket", str(number), None, "denied")
                 denied = True
             else:
+                comments = conn.execute(
+                    """SELECT id, author_id, body, internal, created_at
+                       FROM public.ticket_comments
+                       WHERE org_id = %s AND ticket_id = %s
+                       ORDER BY created_at, id""",
+                    (org_id, row["id"]),
+                ).fetchall()
                 _audit(conn, org_id, user_id, "ticket.read", "ticket", str(row["id"]), None)
                 result = _json(row)
+                result["comments"] = [_json(comment) for comment in comments]
         # Exit normally so the denied lookup audit is committed before the
         # non-disclosing 404 is returned to the caller.
         if denied:
