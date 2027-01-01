@@ -362,6 +362,7 @@ async def answer_conversation(
     budget: Any,
     retrieve_for_org: Any,
     daily_budget: int,
+    pending_action_service: Any | None = None,
     request_id: str | None = None,
 ) -> dict[str, Any]:
     """Run one persisted, tenant-scoped conversational turn."""
@@ -415,8 +416,11 @@ async def answer_conversation(
         else:
             model_messages.append(AIMessage(content=item["content"]))
 
+    drafted_actions: list[dict[str, Any]] = []
     tools = build_in_process_read_tools(
-        ticket_service, user_id=user_id, org_id=org_id
+        ticket_service, user_id=user_id, org_id=org_id,
+        pending_action_service=pending_action_service, conversation_id=conversation_id,
+        drafted_actions=drafted_actions,
     )
     try:
         reserved_tokens = int(os.getenv("M4_TOKEN_RESERVATION", "4096"))
@@ -444,6 +448,7 @@ async def answer_conversation(
         "assistant_message": saved,
         "answer": answer,
         "citations": citations,
+        "pending_actions": drafted_actions,
     }
 
 
@@ -516,12 +521,16 @@ class PendingTicketActionService:
         with self.pool.transaction(user_id, org_id) as conn:
             _membership(conn, user_id, org_id)
             row = conn.execute(
-                "SELECT app.create_pending_ticket(%s, %s::jsonb) AS action_id",
+                "SELECT * FROM app.create_pending_ticket(%s, %s::jsonb)",
                 (conversation_id, json.dumps(payload, separators=(",", ":"))),
             ).fetchone()
-            if row is None or row.get("action_id") is None:
+            if row is None or row.get("action_id") is None or row.get("expires_at") is None:
                 raise ServiceError("action_create_failed", "Ticket draft could not be saved.", 503)
-            return {"id": str(row["action_id"]), "expires_at": None}
+            expiry = row["expires_at"]
+            return {
+                "id": str(row["action_id"]),
+                "expires_at": expiry.isoformat() if hasattr(expiry, "isoformat") else str(expiry),
+            }
 
     def confirm(self, user_id: Any, org_id: Any, action_id: Any) -> dict[str, Any]:
         from src.m3_services import ServiceError, _membership
