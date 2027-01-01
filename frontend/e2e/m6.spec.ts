@@ -19,12 +19,12 @@ async function bootstrap(page:Page,role:"requester"|"agent"|"admin"|"owner"="req
     if(path.includes("/pending-actions/")&&method==="POST")return json({status:"confirmed"});
     if(path.endsWith("/tickets")&&method==="GET")return json({items:[ticket],next_cursor:null});
     if(path.endsWith("/tickets")&&method==="POST")return json({...ticket,number:102,title:"New ticket",version:1});
-    if(path.match(/\\/tickets\\/\\d+$/)&&method==="GET")return json(ticket);
-    if(path.match(/\\/tickets\\/\\d+$/)&&method==="PATCH")return json({...ticket,status:req.postDataJSON()?.status??ticket.status,priority:req.postDataJSON()?.priority??ticket.priority,version:2});
+    if(path.match(/\/tickets\/\d+$/)&&method==="GET")return json(ticket);
+    if(path.match(/\/tickets\/\d+$/)&&method==="PATCH")return json({...ticket,status:req.postDataJSON()?.status??ticket.status,priority:req.postDataJSON()?.priority??ticket.priority,version:2});
     if(path.includes("/comments")&&method==="POST")return json({id:"c1",body:req.postDataJSON()?.body,internal:req.postDataJSON()?.internal??false});
     if(path.endsWith("/kb/documents")&&method==="GET")return json({items:[{id:docId,title:"VPN Runbook",status:"published",current_version:1,latest_version:1,latest_status:"published"}],next_cursor:null});
     if(path.endsWith("/kb/documents")&&method==="POST")return json({id:docId,title:"Draft KB",status:"draft",current_version:1});
-    if(path.match(/\\/kb\\/documents\\/[0-9a-f-]+$/)&&method==="GET")return json({document:{id:docId,title:"VPN Runbook",status:"published",current_version:1},versions:[{version:1,title:"VPN Runbook",status:"published"},{version:2,title:"VPN Runbook draft",status:"draft"}]});
+    if(path.match(/\/kb\/documents\/[0-9a-f-]+$/)&&method==="GET")return json({document:{id:docId,title:"VPN Runbook",status:"published",current_version:1},versions:[{version:1,title:"VPN Runbook",status:"published"},{version:2,title:"VPN Runbook draft",status:"draft"}]});
     if(path.includes("/preview"))return json({document_id:docId,version:1,title:"VPN Runbook",status:"published",passages:["Check the VPN client configuration."]});
     if(path.endsWith("/publish")||path.endsWith("/rollback"))return json({status:"published",version:1});
     if(path.includes("/kb/documents/")&&method==="DELETE")return json({status:"archived"});
