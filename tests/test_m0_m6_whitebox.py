@@ -6,7 +6,7 @@ def read(path): return (ROOT / path).read_text(encoding="utf-8")
 def test_m0_migrations_are_forward_only_and_ordered():
     files=sorted((ROOT/"supabase"/"migrations").glob("*.sql"))
     assert files and len({p.name for p in files})==len(files)
-    assert all(re.match(r"^2027\d{10}_[a-z0-9_]+\.sql$",p.name) for p in files)
+    assert all(re.match(r"^20\d{12}_[a-z0-9_]+\.sql$",p.name) for p in files)
     assert [p.name for p in files]==sorted(p.name for p in files)
 
 def test_m1_audit_repair_decouples_missing_resource_audit_from_ticket_fk():

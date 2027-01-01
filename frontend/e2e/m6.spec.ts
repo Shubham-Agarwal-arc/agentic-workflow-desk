@@ -5,8 +5,13 @@ const orgId="11111111-1111-4111-8111-111111111111", userId="22222222-2222-4222-8
 const ticket={id:"33333333-3333-4333-8333-333333333333",number:101,title:"VPN disconnects",description:"VPN drops every few minutes",priority:"high",status:"open",version:1,requester_id:userId,assignee_id:null,comments:[]};
 const docId="44444444-4444-4444-8444-444444444444";
 async function bootstrap(page:Page,role:"requester"|"agent"|"admin"|"owner"="requester"){
-  await page.addInitScript(({userId}:{userId:string})=>{const now=Math.floor(Date.now()/1000);localStorage.setItem("sb-example-auth-token",JSON.stringify({access_token:"e2e-access-token",token_type:"bearer",expires_in:3600,expires_at:now+3600,refresh_token:"e2e-refresh-token",user:{id:userId,aud:"authenticated",role:"authenticated",email:"e2e@example.test",app_metadata:{},user_metadata:{}}}));},{userId});
-  await page.route("https://api.example.com/**",async (route:Route)=>{
+  await page.addInitScript(({userId}:{userId:string})=>{
+    const now=Math.floor(Date.now()/1000);
+    const encode=(value:unknown)=>btoa(JSON.stringify(value)).replaceAll("=","").replaceAll("+","-").replaceAll("/","_");
+    const token=encode({alg:"HS256",typ:"JWT"})+"."+encode({iss:"https://example.supabase.co/auth/v1",sub:userId,aud:"authenticated",exp:now+3600,iat:now,role:"authenticated",email:"e2e@example.test",app_metadata:{provider:"email",providers:["email"]},user_metadata:{}})+".e2e-signature";
+    localStorage.setItem("sb-example-auth-token",JSON.stringify({access_token:token,token_type:"bearer",expires_in:3600,expires_at:now+3600,refresh_token:"e2e-refresh-token",user:{id:userId,aud:"authenticated",role:"authenticated",email:"e2e@example.test",email_confirmed_at:new Date().toISOString(),app_metadata:{provider:"email",providers:["email"]},user_metadata:{},identities:[],created_at:new Date().toISOString(),updated_at:new Date().toISOString()}}));
+  },{userId});
+  await page.route("**/v1/**",async (route:Route)=>{
     const req=route.request(),url=new URL(req.url()),path=url.pathname,method=req.method();
     const json=(body:unknown,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(body)});
     if(path==="/v1/me")return json({user_id:userId,memberships:[{org_id:orgId,name:"E2E Workspace",slug:"e2e",role,status:"active"}]});
@@ -22,7 +27,7 @@ async function bootstrap(page:Page,role:"requester"|"agent"|"admin"|"owner"="req
     if(path.endsWith("/kb/documents")&&method==="GET")return json({items:[{id:docId,title:"VPN Runbook",status:"published",current_version:1,latest_version:1,latest_status:"published"}],next_cursor:null});
     if(path.endsWith("/kb/documents")&&method==="POST")return json({id:docId,title:"Draft KB",status:"draft",current_version:1});
     if(path.match(/\/kb\/documents\/[0-9a-f-]+$/)&&method==="GET")return json({document:{id:docId,title:"VPN Runbook",status:"published",current_version:1},versions:[{version:1,title:"VPN Runbook",status:"published"}]});
-    if(path.includes("/preview"))return json({title:"VPN Runbook",status:"published",chunks:[{ordinal:1,content:"Check the VPN client configuration."}]});
+    if(path.includes("/preview"))return json({document_id:docId,version:1,title:"VPN Runbook",status:"published",passages:["Check the VPN client configuration."]});
     if(path.endsWith("/publish")||path.endsWith("/rollback"))return json({status:"published",version:1});
     if(path.includes("/kb/documents/")&&method==="DELETE")return json({status:"archived"});
     if(path.endsWith("/members")&&method==="GET")return json({items:[{user_id:userId,email:"e2e@example.test",role,status:"active"}],next_cursor:null});
@@ -46,11 +51,13 @@ test("W6 administrator creates invitations and inspects members",async({page})=>
 test("W7 usage and audit views render server-returned records",async({page})=>{await bootstrap(page,"owner");await page.getByRole("button",{name:"Admin"}).click();await page.getByRole("tab",{name:"Usage"}).click();await expect(page.getByText(/requests/)).toBeVisible();await page.getByRole("tab",{name:"Audit"}).click();await expect(page.getByText(/ticket.created/)).toBeVisible();});
 test("W8 mobile navigation and account/legal links remain available",async({page})=>{await page.setViewportSize({width:360,height:800});await bootstrap(page);await expect(page.getByRole("navigation",{name:"Workspace navigation"})).toBeVisible();await page.getByRole("button",{name:"Account"}).click();await expect(page.getByRole("heading",{name:"Account & session"})).toBeVisible();await expect(page.getByRole("link",{name:"Privacy"})).toBeVisible();});
 
-test("M6 account screen has no serious or critical automated accessibility violations",async({page})=>{
+test("M6 account and ticket views have no serious or critical accessibility violations",async({page})=>{
   await page.setViewportSize({width:360,height:800});
   await bootstrap(page);
-  await page.getByRole("button",{name:"Account"}).click();
-  const result=await new AxeBuilder({page}).withTags(["wcag2a","wcag2aa","wcag21a","wcag21aa","wcag22aa"]).analyze();
-  const blocking=result.violations.filter(item=>item.impact==="critical"||item.impact==="serious");
-  expect(blocking.map(item=>({id:item.id,impact:item.impact,help:item.help,nodes:item.nodes.length}))).toEqual([]);
+  for(const view of ["Account","Tickets"]){
+    await page.getByRole("button",{name:view}).click();
+    const result=await new AxeBuilder({page}).withTags(["wcag2a","wcag2aa","wcag21a","wcag21aa","wcag22aa"]).analyze();
+    const blocking=result.violations.filter(item=>item.impact==="critical"||item.impact==="serious");
+    expect(blocking.map(item=>({view,id:item.id,impact:item.impact,help:item.help,nodes:item.nodes.length}))).toEqual([]);
+  }
 });
