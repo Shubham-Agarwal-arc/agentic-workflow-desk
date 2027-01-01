@@ -93,7 +93,20 @@ def test_m5_tenant_lifecycle_versions_citations_and_hybrid_retrieval():
         )
         assert created_a["status"] == "draft"
         assert created_a["chunk_count"] >= 1
+        replayed = service.create_document(
+            admin_a, org_a, title="vpn.md",
+            content="# VPN setup\\n\\nUse the managed VPN client and MFA.",
+            idempotency_key=f"m5-create-a-{suffix}",
+        )
+        assert replayed["id"] == created_a["id"]
         service.publish(admin_a, org_a, doc_id(created_a), 1)
+        with pytest.raises(Exception):
+            with pool.transaction(admin_a, org_a) as conn:
+                conn.execute(
+                    """UPDATE public.kb_document_versions SET title = 'tampered'
+                       WHERE org_id = %s AND document_id = %s AND version = 1""",
+                    (org_a, doc_id(created_a)),
+                )
 
         created_b = service.create_document(
             admin_b, org_b, title="payroll.md",
@@ -158,6 +171,11 @@ def test_m5_tenant_lifecycle_versions_citations_and_hybrid_retrieval():
         )
         assert alpha_hits
         assert {item.metadata["title"] for item in alpha_hits} == {"vpn.md"}
+        service.archive(admin_a, org_a, doc_id(created_a))
+        archived_hits = retrieve_hybrid_for_org(
+            pool, requester_a, org_a, "VPN managed client", embedder.embed_query("VPN managed client")
+        )
+        assert archived_hits == []
         with pytest.raises(ServiceError) as requester_write:
             service.create_document(
                 requester_a, org_a, title="forbidden.md", content="No.",
