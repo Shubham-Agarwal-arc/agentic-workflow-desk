@@ -71,3 +71,5 @@ jobs:
         run: supabase stop --no-backup
 
 # Rerun after service transaction, audit, and verifier hardening.
+
+# Acceptance rerun includes workspace and invitation service coverage.
