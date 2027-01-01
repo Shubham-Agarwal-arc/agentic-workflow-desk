@@ -489,3 +489,15 @@ For each task performed, append:
 - M6.1 implementation commits: `39da1a3`, `af15dac`, `c9366b5`, `197276a`. M6 scope and gates: `docs/M6_WEB.md`.
 - Frontend, baseline, backend, Firestore and consolidated M0–M5 workflows were triggered on the latest M6.1 commit `197276a0a6140affc4aa48891fa2e7327c678391`; results are pending. Do not call M6.1 complete until the latest-head checks pass.
 - The legacy `/api/chat` call remains in the current assistant screen as a temporary M6.1 compatibility path; M6.2 must replace it with persistent organization-scoped M4 conversation endpoints before requester chat is accepted.
+
+
+### 2027-01-01 — M6.2 persistent requester conversation implementation pushed; validation pending
+
+- Replaced the temporary legacy `/api/chat` browser call with organization-scoped M3/M4 conversation APIs: list/create/read conversations and post messages with idempotency keys.
+- Added persistent recent-conversation navigation, history restoration on workspace selection, and tenant/session-change cache clearing.
+- Added citation rendering and exact-passage retrieval through the tenant-scoped M5 citation endpoint; citations are displayed only when returned by the assistant API.
+- Added pending-action cards with an explicit user confirmation button. Confirmation is never automatic; the API remains authoritative and rejects expired/consumed actions.
+- Added loading, empty, error and retry-preserving message states plus responsive styles for conversation history, citations and confirmation cards.
+- Implementation commits: `bd79c1c` (conversation API/UI) and `93ceda8` (responsive UI styles).
+- Validation is pending on the latest head. Frontend run [#23](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53150280421) was superseded by the latest frontend run [#24](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53150292795). Do not mark M6.2 accepted until the latest frontend type-check/build and backend/M0–M5 regression results are reviewed.
+- No hosted database, production deployment, or merge to `main` was performed.
