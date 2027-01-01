@@ -99,3 +99,5 @@ jobs:
 # Rerun isolated M2 baseline against the final M3 migration set.
 
 # Keep the final M2 regression queued until a runner is available.
+
+# Regression rerun: isolate the newest M3 migration from the historical M2 chain.
