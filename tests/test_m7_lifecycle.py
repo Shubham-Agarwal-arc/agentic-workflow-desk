@@ -47,7 +47,7 @@ def test_m7_export_authorization_delayed_deletion_and_worker_purge():
               VALUES (%s,%s,%s,'active')""",
               [(org_id,owner_id,"owner"),(org_id,admin_id,"admin"),
                (org_id,requester_id,"requester"),(worker_org_id,worker_owner_id,"owner")])
-            admin.execute("""INSERT INTO public.invitations
+            admin.execute("""INSERT INTO public.tickets\n              (org_id,number,requester_id,title,description)\n              VALUES (%s,701,%s,'M7 retained ticket','Requester deletion must preserve this ticket.')""",\n              (org_id,requester_id))\n            admin.execute("""INSERT INTO public.invitations
               (org_id,email,role,token_hash,expires_at)
               VALUES (%s,'new@example.test','requester',%s,now()+interval '7 days')""",
               (org_id,secrets.token_hex(32)))
@@ -88,7 +88,7 @@ def test_m7_export_authorization_delayed_deletion_and_worker_purge():
               SET scheduled_for=now()-interval '1 minute', created_at=now()-interval '2 minutes' WHERE id=%s""",(uuid.UUID(due["id"]),))
             assert worker.execute("SELECT app_worker.delete_due_organizations() AS count").fetchone()["count"]==1
         with psycopg.connect(admin_url,row_factory=dict_row) as admin:
-            assert admin.execute("SELECT 1 FROM public.organizations WHERE id=%s",
+            admin.execute("DELETE FROM auth.users WHERE id=%s",(requester_id,))\n            retained=admin.execute("SELECT requester_id FROM public.tickets WHERE org_id=%s AND number=701",(org_id,)).fetchone()\n            assert retained["requester_id"] is None\n            assert admin.execute("SELECT 1 FROM public.organizations WHERE id=%s",
                                  (worker_org_id,)).fetchone() is None
             completed=admin.execute("SELECT status FROM public.data_lifecycle_requests WHERE id=%s",
                                     (uuid.UUID(due["id"]),)).fetchone()
