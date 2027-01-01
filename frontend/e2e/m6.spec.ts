@@ -15,7 +15,7 @@ async function bootstrap(page:Page,role:"requester"|"agent"|"admin"|"owner"="req
     if(path==="/v1/me")return json({user_id:userId,memberships:[{org_id:orgId,name:"E2E Workspace",slug:"e2e",role,status:"active"}]});
     if(path.endsWith("/conversations")&&method==="GET")return json({items:[],next_cursor:null});
     if(path.endsWith("/conversations")&&method==="POST")return json({id:"55555555-5555-4555-8555-555555555555",title:"New conversation"});
-    if(/\\/conversations\\/[0-9a-f-]+$/.test(path)&&method==="GET")return json({id:"55555555-5555-4555-8555-555555555555",title:"New conversation",created_at:new Date().toISOString(),updated_at:new Date().toISOString(),messages:[]});
+    if(/\/conversations\/[0-9a-f-]+$/.test(path)&&method==="GET")return json({id:"55555555-5555-4555-8555-555555555555",title:"New conversation",created_at:new Date().toISOString(),updated_at:new Date().toISOString(),messages:[]});
     if(path.includes("/messages")&&method==="POST")return json({conversation_id:"55555555-5555-4555-8555-555555555555",user_message_id:"u1",assistant_message:{id:"a1",role:"assistant",content:"I prepared a ticket draft.",citations:[]},answer:"I prepared a ticket draft.",citations:[],pending_actions:[{id:"66666666-6666-4666-8666-666666666666",title:"Create a VPN ticket",expires_at:new Date(Date.now()+600000).toISOString(),status:"awaiting_user_confirmation"}],replayed:false});
     if(path.includes("/pending-actions/")&&method==="POST")return json({status:"confirmed"});
     if(path.endsWith("/tickets")&&method==="GET")return json({items:[ticket],next_cursor:null});
