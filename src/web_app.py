@@ -186,6 +186,8 @@ async def _read_limited_body(request: StarletteRequest) -> bytes:
 
 
 async def chat(request: StarletteRequest) -> JSONResponse:
+    if os.getenv("CHAT_ENABLED", "true").strip().lower() not in {"1", "true", "yes", "on"}:
+        return JSONResponse({"error": "Chat is temporarily disabled."}, status_code=503)
     try:
         user_id = await asyncio.to_thread(_verified_identity, request)
     except PermissionError:
