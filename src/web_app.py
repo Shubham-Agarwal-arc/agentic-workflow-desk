@@ -272,6 +272,11 @@ from src.m3_api import (
     update_ticket as m3_update_ticket,
 )
 
+from src.m4_api import (
+    add_conversation_message as m4_add_conversation_message,
+    confirm_pending_action as m4_confirm_pending_action,
+)
+
 from src.m5_api import (
     archive_document as m5_archive_document,
     create_document as m5_create_document,
@@ -314,7 +319,8 @@ app = Starlette(
         Route("/v1/orgs/{org_id:uuid}/conversations", m3_list_conversations, methods=["GET"]),
         Route("/v1/orgs/{org_id:uuid}/conversations/{conversation_id:uuid}", m3_get_conversation, methods=["GET"]),
         Route("/v1/orgs/{org_id:uuid}/conversations/{conversation_id:uuid}", m3_delete_conversation, methods=["DELETE"]),
-        Route("/v1/orgs/{org_id:uuid}/conversations/{conversation_id:uuid}/messages", m3_add_conversation_message, methods=["POST"]),
+        Route("/v1/orgs/{org_id:uuid}/conversations/{conversation_id:uuid}/messages", m4_add_conversation_message, methods=["POST"]),
+        Route("/v1/orgs/{org_id:uuid}/pending-actions/{action_id:uuid}/confirm", m4_confirm_pending_action, methods=["POST"]),
         Route("/v1/orgs/{org_id:uuid}/tickets", m3_list_tickets, methods=["GET"]),
         Route("/v1/orgs/{org_id:uuid}/tickets", m3_create_ticket, methods=["POST"]),
         Route("/v1/orgs/{org_id:uuid}/tickets/{number:int}", m3_get_ticket, methods=["GET"]),
