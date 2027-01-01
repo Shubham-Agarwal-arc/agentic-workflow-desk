@@ -19,6 +19,9 @@ from src.m4_agent import PendingTicketActionService
 from src.tenant_db import TenantConnectionPool
 
 
+pytestmark = pytest.mark.integration
+
+
 def _database_url() -> str:
     value = os.getenv("AWD_TEST_DATABASE_URL", "").strip()
     if not value:
