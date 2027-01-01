@@ -376,7 +376,7 @@ async def answer_conversation(
         from src.m3_services import ServiceError
         raise ServiceError("validation_error", "Message must be 1 to 4000 characters.", 422)
 
-    await asyncio.to_thread(
+    user_message = await asyncio.to_thread(
         conversation_service.add_user_message,
         user_id, org_id, conversation_id,
         content=content.strip(), idempotency_key=idempotency_key,
@@ -385,7 +385,25 @@ async def answer_conversation(
     record = await asyncio.to_thread(
         conversation_service.get, user_id, org_id, conversation_id
     )
-    history = bounded_history(record.get("messages", []), max_turns=10, max_chars=10000)
+    stored_messages = record.get("messages", [])
+    # A replayed user idempotency key with an already-persisted assistant
+    # reply returns the existing turn without another paid model invocation.
+    user_message_id = str(user_message.get("id", "")) if isinstance(user_message, dict) else ""
+    for index, item in enumerate(stored_messages):
+        if str(item.get("id", "")) == user_message_id and index + 1 < len(stored_messages):
+            previous_answer = stored_messages[index + 1]
+            if previous_answer.get("role") == "assistant":
+                previous_citations = previous_answer.get("citations") or []
+                return {
+                    "conversation_id": str(conversation_id),
+                    "user_message_id": user_message_id,
+                    "assistant_message": previous_answer,
+                    "answer": previous_answer.get("content", ""),
+                    "citations": previous_citations,
+                    "pending_actions": [],
+                    "replayed": True,
+                }
+    history = bounded_history(stored_messages, max_turns=10, max_chars=8000)
 
     # Retrieval must be supplied as an organization-scoped adapter. The
     # legacy global Chroma helper is intentionally not used here.
@@ -407,7 +425,7 @@ async def answer_conversation(
             continue
         citations.append({"id": source_id[:160], "title": title[:200]})
         passages.append(f"[{source_id[:160]}] {passage}")
-    context = "\n\n---\n\n".join(passages)[:10000]
+    context = "\n\n---\n\n".join(passages)[:4000]
     system = SystemMessage(content=build_system_prompt(context, [c["id"] for c in citations]))
     model_messages: list[Any] = [system]
     for item in history:
@@ -444,11 +462,12 @@ async def answer_conversation(
     )
     return {
         "conversation_id": str(conversation_id),
-        "user_message_id": str(record["messages"][-1]["id"]) if record.get("messages") else None,
+        "user_message_id": user_message_id,
         "assistant_message": saved,
         "answer": answer,
         "citations": citations,
         "pending_actions": drafted_actions,
+        "replayed": False,
     }
 
 
