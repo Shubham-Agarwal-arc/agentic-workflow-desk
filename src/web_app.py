@@ -239,6 +239,8 @@ async def lifespan(_: Starlette):
     yield
     from src.graph import close_service_graphs
     await close_service_graphs()
+    from src.m3_api import close_pool
+    close_pool()
 
 
 from src.m3_api import (
