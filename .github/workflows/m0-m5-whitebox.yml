@@ -1,4 +1,5 @@
 name: M0-M5 Full White-Box Acceptance
+# Full-chain acceptance rerun trigger.
 
 on:
   push:
