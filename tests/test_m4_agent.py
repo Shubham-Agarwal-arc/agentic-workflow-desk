@@ -602,3 +602,20 @@ def test_pending_action_service_lists_only_unexpired_unconsumed_actions():
     assert actions[0]["id"] == "action-1"
     assert "app.list_open_pending_ticket_actions" in captured["sql"]
     assert captured["params"] == ("verified-org", "verified-user", "conversation-1")
+
+
+def test_m4_versioned_message_and_confirmation_routes_are_mounted():
+    from src.m4_api import add_conversation_message, confirm_pending_action
+    from src.web_app import app
+
+    endpoints = {
+        route.path: route.endpoint
+        for route in app.routes
+        if hasattr(route, "path") and hasattr(route, "endpoint")
+    }
+    assert endpoints[
+        "/v1/orgs/{org_id:uuid}/conversations/{conversation_id:uuid}/messages"
+    ] is add_conversation_message
+    assert endpoints[
+        "/v1/orgs/{org_id:uuid}/pending-actions/{action_id:uuid}/confirm"
+    ] is confirm_pending_action
