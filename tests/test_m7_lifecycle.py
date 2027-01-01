@@ -43,7 +43,7 @@ def test_m7_export_authorization_delayed_deletion_and_worker_purge():
             admin.execute("""INSERT INTO public.organizations(id,name,slug)
               VALUES (%s,'M7 Alpha',%s),(%s,'M7 Worker',%s)""",
               (org_id,f"m7-alpha-{suffix}",worker_org_id,f"m7-worker-{suffix}"))
-            admin.executemany("""INSERT INTO public.memberships(org_id,user_id,role,status)
+            admin.cursor().executemany("""INSERT INTO public.memberships(org_id,user_id,role,status)
               VALUES (%s,%s,%s,'active')""",
               [(org_id,owner_id,"owner"),(org_id,admin_id,"admin"),
                (org_id,requester_id,"requester"),(worker_org_id,worker_owner_id,"owner")])
@@ -58,6 +58,10 @@ def test_m7_export_authorization_delayed_deletion_and_worker_purge():
         with pytest.raises(ServiceError) as denied:
             service.export_organization(requester_id,org_id)
         assert denied.value.status==403
+
+        with pytest.raises(ServiceError) as owner_block:
+            service.request_account_deletion(owner_id)
+        assert owner_block.value.status == 409
 
         account=service.request_account_deletion(requester_id)
         assert account["status"]=="pending"
