@@ -1,10 +1,11 @@
 import { test, expect } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 const orgId="11111111-1111-4111-8111-111111111111", userId="22222222-2222-4222-8222-222222222222";
 const ticket={id:"33333333-3333-4333-8333-333333333333",number:101,title:"VPN disconnects",description:"VPN drops every few minutes",priority:"high",status:"open",version:1,requester_id:userId,assignee_id:null,comments:[]};
 const docId="44444444-4444-4444-8444-444444444444";
-async function bootstrap(page,role:"requester"|"agent"|"admin"|"owner"="requester"){
-  await page.addInitScript(({userId})=>{const now=Math.floor(Date.now()/1000);localStorage.setItem("sb-example-auth-token",JSON.stringify({access_token:"e2e-access-token",token_type:"bearer",expires_in:3600,expires_at:now+3600,refresh_token:"e2e-refresh-token",user:{id:userId,aud:"authenticated",role:"authenticated",email:"e2e@example.test",app_metadata:{},user_metadata:{}}}));},{userId});
-  await page.route("https://api.example.com/**",async route=>{
+async function bootstrap(page:Page,role:"requester"|"agent"|"admin"|"owner"="requester"){
+  await page.addInitScript(({userId}:{userId:string})=>{const now=Math.floor(Date.now()/1000);localStorage.setItem("sb-example-auth-token",JSON.stringify({access_token:"e2e-access-token",token_type:"bearer",expires_in:3600,expires_at:now+3600,refresh_token:"e2e-refresh-token",user:{id:userId,aud:"authenticated",role:"authenticated",email:"e2e@example.test",app_metadata:{},user_metadata:{}}}));},{userId});
+  await page.route("https://api.example.com/**",async (route:Route)=>{
     const req=route.request(),url=new URL(req.url()),path=url.pathname,method=req.method();
     const json=(body:unknown,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(body)});
     if(path==="/v1/me")return json({user_id:userId,memberships:[{org_id:orgId,name:"E2E Workspace",slug:"e2e",role,status:"active"}]});
