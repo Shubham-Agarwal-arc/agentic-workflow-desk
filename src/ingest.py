@@ -26,6 +26,16 @@ def get_embeddings() -> HuggingFaceEmbeddings:
     return HuggingFaceEmbeddings(model_name=EMBEDDING_MODEL)
 
 
+@lru_cache(maxsize=1)
+def get_onnx_embeddings() -> HuggingFaceEmbeddings:
+    """Create the M5 embedding model with SentenceTransformers ONNX backend."""
+    return HuggingFaceEmbeddings(
+        model_name=EMBEDDING_MODEL,
+        model_kwargs={"backend": "onnx"},
+        encode_kwargs={"normalize_embeddings": True},
+    )
+
+
 def chunks():
     """Yield paragraph-sized documents with stable source metadata."""
     for path in sorted(KB_DIR.glob("*.md")):
