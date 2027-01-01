@@ -992,3 +992,113 @@ def test_m3_invitation_create_and_accept_are_email_bound_and_idempotent(tenant_d
             (ids["org_a"], ids["owner_b"]),
         ).fetchone()
         assert membership == {"role": "agent", "status": "active"}
+
+
+
+@pytest.mark.m3_services
+def test_m3_conversation_create_message_and_read_are_idempotent(tenant_db):
+    from src.m3_services import ConversationService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=2, timeout=5, sslmode="disable"
+    ) as pool:
+        service = ConversationService(pool)
+        conversation = service.create(
+            ids["requester"], ids["org_a"], title="VPN help",
+            idempotency_key="m3-conversation-create",
+        )
+        message = service.add_user_message(
+            ids["requester"], ids["org_a"], UUID(conversation["id"]),
+            content="My VPN disconnects", idempotency_key="m3-conversation-message",
+        )
+        replay = service.add_user_message(
+            ids["requester"], ids["org_a"], UUID(conversation["id"]),
+            content="My VPN disconnects", idempotency_key="m3-conversation-message",
+        )
+        detail = service.get(ids["requester"], ids["org_a"], UUID(conversation["id"]))
+        assert message == replay
+        assert detail["messages"][0]["content"] == "My VPN disconnects"
+
+
+@pytest.mark.m3_services
+def test_m3_admin_cannot_change_or_remove_an_owner(tenant_db):
+    from src.m3_services import OrganizationAdminService, ServiceError
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=1, timeout=5, sslmode="disable"
+    ) as pool:
+        service = OrganizationAdminService(pool)
+        with pytest.raises(ServiceError) as update_error:
+            service.update_member(
+                ids["admin"], ids["org_a"], ids["owner_a"], role="agent",
+            )
+        assert update_error.value.status == 403
+        with pytest.raises(ServiceError) as remove_error:
+            service.remove_member(ids["admin"], ids["org_a"], ids["owner_a"])
+        assert remove_error.value.status == 403
+
+
+@pytest.mark.m3_services
+def test_m3_owner_can_transfer_ownership_without_leaving_org_ownerless(tenant_db):
+    from src.m3_services import OrganizationAdminService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=1, timeout=5, sslmode="disable"
+    ) as pool:
+        OrganizationAdminService(pool).transfer_owner(
+            ids["owner_a"], ids["org_a"], ids["admin"],
+        )
+    with psycopg.connect(tenant_db["admin_url"], row_factory=dict_row) as admin:
+        roles = admin.execute(
+            """SELECT user_id, role FROM public.memberships
+               WHERE org_id = %s AND user_id = ANY(%s)""",
+            (ids["org_a"], [ids["owner_a"], ids["admin"]]),
+        ).fetchall()
+        by_user = {row["user_id"]: row["role"] for row in roles}
+        assert by_user[ids["owner_a"]] == "admin"
+        assert by_user[ids["admin"]] == "owner"
+
+
+@pytest.mark.m3_services
+def test_m3_invitation_can_be_revoked_by_admin(tenant_db):
+    from src.m3_services import InvitationService, OrganizationAdminService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=1, timeout=5, sslmode="disable"
+    ) as pool:
+        invite = InvitationService(pool).create(
+            ids["admin"], ids["org_a"], email="revoke-me@example.test",
+            role="requester", idempotency_key="m3-revoke-invite-create",
+        )
+        OrganizationAdminService(pool).revoke_invitation(
+            ids["admin"], ids["org_a"], UUID(invite["id"]),
+        )
+        with pytest.raises(Exception):
+            InvitationService(pool).accept(
+                ids["owner_b"], token="x" * 32, idempotency_key="m3-revoke-accept",
+            )
+
+
+@pytest.mark.m3_services
+def test_m3_admin_can_read_audit_and_usage_with_json_safe_dates(tenant_db):
+    from src.m3_services import OrganizationAdminService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=1, timeout=5, sslmode="disable"
+    ) as pool:
+        service = OrganizationAdminService(pool)
+        audit = service.list_audit(ids["admin"], ids["org_a"], limit=20)
+        usage = service.usage(ids["admin"], ids["org_a"], days=30)
+        assert audit
+        assert usage
+        assert isinstance(usage[0]["day"], str)
