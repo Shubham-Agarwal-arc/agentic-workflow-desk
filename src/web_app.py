@@ -321,7 +321,7 @@ app = Starlette(
     ],
     lifespan=lifespan,
     middleware=[
-        Middleware(CORSMiddleware, allow_origins=_allowed_origins(), allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"], allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"], max_age=600),
+        Middleware(CORSMiddleware, allow_origins=_allowed_origins(), allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"], max_age=600),
         Middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts()),
     ],
 )
