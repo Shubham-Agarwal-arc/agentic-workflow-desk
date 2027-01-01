@@ -126,10 +126,11 @@ def build_in_process_read_tools(
     pending_action_service: Any | None = None, conversation_id: Any | None = None,
     drafted_actions: list[dict[str, Any]] | None = None,
 ) -> list[Any]:
-    """Build read-only LangChain tools bound to verified server-side identity.
+    """Build tenant-bound read tools and an optional confirmation-gated draft tool.
 
-    The model cannot supply or override the user or organization identifiers.
-    No MCP subprocess is started and no tool in this factory mutates a ticket.
+    The model cannot supply or override the verified user, organization, or
+    conversation identifiers. Drafting creates only a pending action; the
+    separate confirmation flow is required before a ticket is created.
     """
     from langchain_core.tools import tool
 
@@ -153,7 +154,32 @@ def build_in_process_read_tools(
                 return "Ticket not found."
             raise
 
-    return [list_my_tickets, get_my_ticket]
+    tools = [list_my_tickets, get_my_ticket]
+    if pending_action_service is not None and conversation_id is not None:
+        @tool
+        def draft_ticket(title: str, description: str, priority: str = "medium") -> str:
+            """Prepare a ticket for user confirmation; does not create the ticket."""
+            action = pending_action_service.create(
+                user_id, org_id, conversation_id,
+                title=title, description=description, priority=priority,
+            )
+            pending = {
+                "id": str(action["id"]),
+                "expires_at": str(action["expires_at"]),
+                "title": title.strip() if isinstance(title, str) else "",
+                "status": "awaiting_user_confirmation",
+            }
+            if drafted_actions is not None:
+                drafted_actions.append(pending)
+            return (
+                "Ticket draft saved and awaiting_user_confirmation. "
+                f"Action ID: {pending['id']}. It will not create a ticket "
+                "until the user explicitly confirms it."
+            )
+
+        tools.append(draft_ticket)
+
+    return tools
 
 
 def bounded_history(
