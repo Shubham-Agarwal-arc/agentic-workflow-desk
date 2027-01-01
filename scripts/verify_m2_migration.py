@@ -56,7 +56,7 @@ def assert_m2_schema() -> None:
                  '20270101000400', '20270101000500', '20270101000600', '20270101000700', '20270101000800', '20270101000900', '20270101001000'
                )"""
         ).fetchone()["n"]
-        if migrations not in (4, 10, 11, 12):
+        if migrations not in (4, 10, 11, 12, 13):
             raise AssertionError(f"Expected the M2 or M3 migration chain, found {migrations} migrations")
         tables = BASE_TABLES + (M3_TABLES if migrations >= 10 else ()) + (M5_TABLES if migrations >= 12 else ())
         relations = conn.execute(
@@ -179,6 +179,30 @@ def assert_m2_schema() -> None:
                 "kb_chunks_embedding_hnsw_idx", "kb_chunks_tsv_gin_idx"
             }:
                 raise AssertionError("M5 hybrid retrieval indexes are missing")
+
+        if migrations >= 13:
+            for privilege in ("INSERT", "UPDATE", "DELETE"):
+                if conn.execute(
+                    "SELECT has_table_privilege('app_api', 'public.pending_actions', %s) AS allowed",
+                    (privilege,),
+                ).fetchone()["allowed"]:
+                    raise AssertionError(f"app_api unexpectedly has {privilege} on pending_actions")
+            for function_name in (
+                "app.create_pending_ticket(uuid,jsonb)",
+                "app.list_open_pending_ticket_actions(uuid)",
+                "app.confirm_pending_ticket(uuid)",
+            ):
+                if not conn.execute(
+                    "SELECT has_function_privilege('app_api', %s, 'EXECUTE') AS allowed",
+                    (function_name,),
+                ).fetchone()["allowed"]:
+                    raise AssertionError(f"app_api cannot execute required M4 function {function_name}")
+                for role_name in ("anon", "authenticated"):
+                    if conn.execute(
+                        "SELECT has_function_privilege(%s, %s, 'EXECUTE') AS allowed",
+                        (role_name, function_name),
+                    ).fetchone()["allowed"]:
+                        raise AssertionError(f"{role_name} can execute privileged M4 function {function_name}")
 
         if migrations >= 10:
             for table in ("quota_counters", "platform_daily_usage", "platform_token_reservations"):
