@@ -103,7 +103,19 @@ FOR SELECT TO app_api
 USING (
   org_id = app.org_id()
   AND app.role() IS NOT NULL
-  AND (status = 'published' OR app.role() IN ('admin', 'owner'))
+  AND (
+    (
+      status = 'published'
+      AND EXISTS (
+        SELECT 1 FROM public.kb_documents d
+        WHERE d.org_id = kb_document_versions.org_id
+          AND d.id = kb_document_versions.document_id
+          AND d.status = 'published'
+          AND d.current_version = kb_document_versions.version
+      )
+    )
+    OR app.role() IN ('admin', 'owner')
+  )
 );
 CREATE POLICY kb_document_versions_insert ON public.kb_document_versions
 FOR INSERT TO app_api
