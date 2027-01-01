@@ -5,12 +5,10 @@ const orgId="11111111-1111-4111-8111-111111111111", userId="22222222-2222-4222-8
 const ticket={id:"33333333-3333-4333-8333-333333333333",number:101,title:"VPN disconnects",description:"VPN drops every few minutes",priority:"high",status:"open",version:1,requester_id:userId,assignee_id:null,comments:[]};
 const docId="44444444-4444-4444-8444-444444444444";
 async function bootstrap(page:Page,role:"requester"|"agent"|"admin"|"owner"="requester"){
-  await page.addInitScript(({userId}:{userId:string})=>{
-    const now=Math.floor(Date.now()/1000);
-    const encode=(value:unknown)=>btoa(JSON.stringify(value)).replaceAll("=","").replaceAll("+","-").replaceAll("/","_");
-    const token=encode({alg:"HS256",typ:"JWT"})+"."+encode({iss:"https://example.supabase.co/auth/v1",sub:userId,aud:"authenticated",exp:now+3600,iat:now,role:"authenticated",email:"e2e@example.test",app_metadata:{provider:"email",providers:["email"]},user_metadata:{}})+".e2e-signature";
-    localStorage.setItem("sb-example-auth-token",JSON.stringify({access_token:token,token_type:"bearer",expires_in:3600,expires_at:now+3600,refresh_token:"e2e-refresh-token",user:{id:userId,aud:"authenticated",role:"authenticated",email:"e2e@example.test",email_confirmed_at:new Date().toISOString(),app_metadata:{provider:"email",providers:["email"]},user_metadata:{},identities:[],created_at:new Date().toISOString(),updated_at:new Date().toISOString()}}));
-  },{userId});
+  const now=Math.floor(Date.now()/1000);
+  const encode=(value:unknown)=>Buffer.from(JSON.stringify(value)).toString("base64url");
+  const token=encode({alg:"HS256",typ:"JWT"})+"."+encode({iss:"https://example.supabase.co/auth/v1",sub:userId,aud:"authenticated",exp:now+3600,iat:now,role:"authenticated",email:"e2e@example.test",app_metadata:{provider:"email",providers:["email"]},user_metadata:{}})+".e2e-signature";
+  const session={access_token:token,token_type:"bearer",expires_in:3600,expires_at:now+3600,refresh_token:"e2e-refresh-token",user:{id:userId,aud:"authenticated",role:"authenticated",email:"e2e@example.test",email_confirmed_at:new Date().toISOString(),app_metadata:{provider:"email",providers:["email"]},user_metadata:{},identities:[],created_at:new Date().toISOString(),updated_at:new Date().toISOString()}};
   await page.route("**/v1/**",async (route:Route)=>{
     const req=route.request(),url=new URL(req.url()),path=url.pathname,method=req.method();
     const json=(body:unknown,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(body)});
@@ -21,12 +19,12 @@ async function bootstrap(page:Page,role:"requester"|"agent"|"admin"|"owner"="req
     if(path.includes("/pending-actions/")&&method==="POST")return json({status:"confirmed"});
     if(path.endsWith("/tickets")&&method==="GET")return json({items:[ticket],next_cursor:null});
     if(path.endsWith("/tickets")&&method==="POST")return json({...ticket,number:102,title:"New ticket",version:1});
-    if(path.match(/\/tickets\/\d+$/)&&method==="GET")return json(ticket);
-    if(path.match(/\/tickets\/\d+$/)&&method==="PATCH")return json({...ticket,status:req.postDataJSON()?.status??ticket.status,priority:req.postDataJSON()?.priority??ticket.priority,version:2});
+    if(path.match(/\\/tickets\\/\\d+$/)&&method==="GET")return json(ticket);
+    if(path.match(/\\/tickets\\/\\d+$/)&&method==="PATCH")return json({...ticket,status:req.postDataJSON()?.status??ticket.status,priority:req.postDataJSON()?.priority??ticket.priority,version:2});
     if(path.includes("/comments")&&method==="POST")return json({id:"c1",body:req.postDataJSON()?.body,internal:req.postDataJSON()?.internal??false});
     if(path.endsWith("/kb/documents")&&method==="GET")return json({items:[{id:docId,title:"VPN Runbook",status:"published",current_version:1,latest_version:1,latest_status:"published"}],next_cursor:null});
     if(path.endsWith("/kb/documents")&&method==="POST")return json({id:docId,title:"Draft KB",status:"draft",current_version:1});
-    if(path.match(/\/kb\/documents\/[0-9a-f-]+$/)&&method==="GET")return json({document:{id:docId,title:"VPN Runbook",status:"published",current_version:1},versions:[{version:1,title:"VPN Runbook",status:"published"},{version:2,title:"VPN Runbook draft",status:"draft"}]});
+    if(path.match(/\\/kb\\/documents\\/[0-9a-f-]+$/)&&method==="GET")return json({document:{id:docId,title:"VPN Runbook",status:"published",current_version:1},versions:[{version:1,title:"VPN Runbook",status:"published"},{version:2,title:"VPN Runbook draft",status:"draft"}]});
     if(path.includes("/preview"))return json({document_id:docId,version:1,title:"VPN Runbook",status:"published",passages:["Check the VPN client configuration."]});
     if(path.endsWith("/publish")||path.endsWith("/rollback"))return json({status:"published",version:1});
     if(path.includes("/kb/documents/")&&method==="DELETE")return json({status:"archived"});
@@ -39,18 +37,11 @@ async function bootstrap(page:Page,role:"requester"|"agent"|"admin"|"owner"="req
     if(path.endsWith("/owner/transfer"))return json({status:"transferred"});
     return json({error:{code:"not_found",message:"not found"}},404);
   });
-  const apiRequests:string[]=[];
-  const browserErrors:string[]=[];
-  page.on("request",request=>{if(request.url().includes("/v1/"))apiRequests.push(request.method()+" "+new URL(request.url()).pathname);});
-  page.on("console",message=>{if(message.type()==="error")browserErrors.push(message.text());});
-  page.on("pageerror",error=>browserErrors.push(error.message));
   await page.goto("/");
-  await page.waitForTimeout(1200);
-  const rendered=await page.locator("body").innerText();
-  if(!rendered.includes("How can I help today?")){
-    const state=await page.evaluate(()=>({storageKeys:Object.keys(localStorage),sessionPresent:Boolean(localStorage.getItem("sb-example-auth-token"))}));
-    throw new Error("M6 bootstrap did not reach the signed-in workspace. Rendered state: "+rendered.slice(0,1200)+"; storage: "+JSON.stringify(state)+"; API requests: "+JSON.stringify(apiRequests)+"; browser errors: "+JSON.stringify(browserErrors));
-  }
+  // Seed the same-origin storage after the origin exists, then reload so Supabase
+  // restores the session through its normal persistence path before React mounts.
+  await page.evaluate(({key,value})=>localStorage.setItem(key,JSON.stringify(value)),{key:"sb-example-auth-token",value:session});
+  await page.reload();
   await expect(page.getByRole("heading",{name:"How can I help today?"})).toBeVisible();
 }
 test("W1 restores a requester session and renders the workspace shell",async({page})=>{await bootstrap(page);await expect(page.getByText("E2E WORKSPACE / ASSISTANT")).toBeVisible();await expect(page.getByText(/AI responses can be imperfect/)).toBeVisible();});
