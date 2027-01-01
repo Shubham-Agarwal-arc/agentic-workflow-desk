@@ -615,6 +615,7 @@ def test_bounded_pool_disables_prepared_statements_and_resets_tenant_context(ten
 
 
 
+@pytest.mark.m3_services
 def test_m3_ticket_create_is_idempotent_and_writes_audit_and_outbox(tenant_db):
     from src.m3_services import TicketService
     from src.tenant_db import TenantConnectionPool
@@ -657,6 +658,7 @@ def test_m3_ticket_create_is_idempotent_and_writes_audit_and_outbox(tenant_db):
         ).fetchone()["n"] == 1
 
 
+@pytest.mark.m3_services
 def test_m3_idempotency_key_cannot_be_reused_with_a_different_body(tenant_db):
     from src.m3_services import ServiceError, TicketService
     from src.tenant_db import TenantConnectionPool
@@ -680,6 +682,7 @@ def test_m3_idempotency_key_cannot_be_reused_with_a_different_body(tenant_db):
         assert error.value.status == 409
 
 
+@pytest.mark.m3_services
 def test_m3_ticket_state_machine_and_stale_version_conflict(tenant_db):
     from src.m3_services import ServiceError, TicketService
     from src.tenant_db import TenantConnectionPool
@@ -718,6 +721,7 @@ def test_m3_ticket_state_machine_and_stale_version_conflict(tenant_db):
         assert error.value.status == 409
 
 
+@pytest.mark.m3_services
 def test_m3_requester_cannot_assign_or_change_priority(tenant_db):
     from src.m3_services import ServiceError, TicketService
     from src.tenant_db import TenantConnectionPool
@@ -735,6 +739,7 @@ def test_m3_requester_cannot_assign_or_change_priority(tenant_db):
         assert error.value.status == 403
 
 
+@pytest.mark.m3_services
 def test_m3_persistent_quota_is_atomic_and_enforced(tenant_db):
     ids = tenant_db["ids"]
     with _api(tenant_db, ids["requester"], ids["org_a"]) as conn:
@@ -752,6 +757,7 @@ def test_m3_persistent_quota_is_atomic_and_enforced(tenant_db):
 
 
 
+@pytest.mark.m3_services
 def test_m3_concurrent_same_idempotency_key_creates_exactly_one_ticket(tenant_db):
     from concurrent.futures import ThreadPoolExecutor
     from src.m3_services import TicketService
@@ -783,6 +789,7 @@ def test_m3_concurrent_same_idempotency_key_creates_exactly_one_ticket(tenant_db
         ).fetchone()["n"] == 1
 
 
+@pytest.mark.m3_services
 def test_m3_nonmember_receives_non_disclosing_not_found(tenant_db):
     from src.m3_services import ServiceError, TicketService
     from src.tenant_db import TenantConnectionPool
@@ -797,6 +804,7 @@ def test_m3_nonmember_receives_non_disclosing_not_found(tenant_db):
         assert error.value.code == "not_found"
 
 
+@pytest.mark.m3_services
 def test_m3_chat_quota_reserves_user_and_organization_buckets(tenant_db):
     from src.m3_services import TicketService
     from src.tenant_db import TenantConnectionPool
@@ -821,6 +829,7 @@ def test_m3_chat_quota_reserves_user_and_organization_buckets(tenant_db):
 
 
 
+@pytest.mark.m3_services
 def test_m3_denied_ticket_lookup_commits_non_disclosing_audit(tenant_db):
     from src.m3_services import ServiceError, TicketService
     from src.tenant_db import TenantConnectionPool
@@ -854,6 +863,7 @@ def test_m3_denied_ticket_lookup_commits_non_disclosing_audit(tenant_db):
 
 
 
+@pytest.mark.m3_services
 def test_m3_agent_can_assign_ticket_and_change_priority(tenant_db):
     from src.m3_services import TicketService
     from src.tenant_db import TenantConnectionPool
@@ -877,6 +887,7 @@ def test_m3_agent_can_assign_ticket_and_change_priority(tenant_db):
         assert updated["version"] == 2
 
 
+@pytest.mark.m3_services
 def test_m3_requester_can_close_own_open_ticket(tenant_db):
     from src.m3_services import TicketService
     from src.tenant_db import TenantConnectionPool
@@ -893,6 +904,7 @@ def test_m3_requester_can_close_own_open_ticket(tenant_db):
         assert closed["version"] == 2
 
 
+@pytest.mark.m3_services
 def test_m3_requester_cannot_create_internal_comment(tenant_db):
     from src.m3_services import ServiceError, TicketService
     from src.tenant_db import TenantConnectionPool
@@ -911,6 +923,7 @@ def test_m3_requester_cannot_create_internal_comment(tenant_db):
 
 
 
+@pytest.mark.m3_services
 def test_m3_workspace_create_is_idempotent_and_uses_owner_quota(tenant_db):
     from src.m3_services import WorkspaceService
     from src.tenant_db import TenantConnectionPool
@@ -940,6 +953,7 @@ def test_m3_workspace_create_is_idempotent_and_uses_owner_quota(tenant_db):
         ).fetchone()["n"] == 2
 
 
+@pytest.mark.m3_services
 def test_m3_invitation_create_and_accept_are_email_bound_and_idempotent(tenant_db):
     from src.m3_services import InvitationService
     from src.tenant_db import TenantConnectionPool
