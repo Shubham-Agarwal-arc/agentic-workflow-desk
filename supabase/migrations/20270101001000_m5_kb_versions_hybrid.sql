@@ -57,6 +57,10 @@ BEGIN
     RAISE EXCEPTION 'Published versions require published_at'
       USING ERRCODE = '23514';
   END IF;
+  IF NEW.status = 'draft' AND NEW.published_at IS NOT NULL THEN
+    RAISE EXCEPTION 'Draft versions cannot have published_at'
+      USING ERRCODE = '23514';
+  END IF;
   RETURN NEW;
 END
 $m5$;
