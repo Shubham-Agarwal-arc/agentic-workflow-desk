@@ -27,7 +27,7 @@
 - Added transactional outbox entries for ticket creation, status changes and public agent comments. Email delivery itself remains a later worker milestone.
 - Added strict Pydantic request models and generic request-ID error envelopes for the routes currently mounted.
 - Added optional asymmetric Supabase JWKS verification. Remote Auth /auth/v1/user validation remains the default until the project's signing-key type is confirmed; do not switch to JWKS mode based on assumption.
-- Mounted GET /v1/me, POST /v1/orgs, POST /v1/invitations/accept, POST /v1/orgs/{org_id}/invitations, GET/POST /v1/orgs/{org_id}/tickets, GET/PATCH /v1/orgs/{org_id}/tickets/{number}, and POST /v1/orgs/{org_id}/tickets/{number}/comments.
+- Mounted GET /v1/me; POST /v1/orgs; invitation create/list/revoke/accept; member list/update/suspend and owner transfer; audit and usage reads; conversation create/list/read/delete and user-message persistence; ticket create/list/read/update and comments.
 - Added bounded database-pool configuration and application shutdown cleanup.
 - Added unit and local PostgreSQL acceptance tests for strict request validation, role hierarchy, idempotency, concurrent duplicate creates, ticket state transitions, stale versions, requester restrictions, tenant not-found behavior, audit/outbox atomicity and persistent quota counters.
 
@@ -38,7 +38,7 @@ The M3 checklist remains open. The following API/workflow items are not yet impl
 - Workspace creation endpoint with idempotency and the three-workspace quota.
 - Invitation creation/revocation endpoint, email-bound accept route and invitation quota.
 - Full conversation CRUD and message routes.
-- Full member/role administration, owner transfer, export, account deletion request, organization deletion, audit and usage read endpoints.
+- Organization export/deletion, account deletion request and any remaining administration endpoints.
 - Full API role × route matrix and all route-level unknown-field/error/pagination tests.
 - Complete enforcement of all chat quotas at the chat entry point; the persistent quota primitive and service reservation method exist, but the legacy /api/chat path remains unchanged until M4 moves chat into the tenant-aware service path.
 - Global daily token budget and a globally coordinated CHAT_ENABLED kill switch.
