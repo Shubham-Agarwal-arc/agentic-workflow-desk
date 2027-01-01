@@ -372,9 +372,12 @@ def test_pending_action_service_creates_draft_without_creating_ticket():
         def execute(self, sql, params):
             captured["sql"] = sql
             captured["params"] = params
+            self.last_sql = sql
             return self
 
         def fetchone(self):
+            if "SELECT role FROM public.memberships" in self.last_sql:
+                return {"role": "requester"}
             return {
                 "action_id": "action-1",
                 "expires_at": datetime(2027, 1, 1, 12, 15, tzinfo=timezone.utc),
