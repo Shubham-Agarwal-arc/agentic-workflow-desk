@@ -549,6 +549,8 @@ class OrganizationAdminService:
             ).fetchone()
             if target is None:
                 raise ServiceError("not_found", "Member not found.", 404)
+            if member_id == user_id and status == "suspended":
+                raise ServiceError("self_suspension_not_allowed", "Ask another organization administrator to suspend your membership.", 409)
             if target["role"] == "owner" and actor_role != "owner":
                 raise ServiceError("forbidden", "Only an owner can change an owner's membership.", 403)
             if role == "owner" and actor_role != "owner":
@@ -580,6 +582,8 @@ class OrganizationAdminService:
             ).fetchone()
             if target is None:
                 raise ServiceError("not_found", "Member not found.", 404)
+            if member_id == user_id:
+                raise ServiceError("self_removal_not_allowed", "Transfer ownership or ask another administrator to remove your membership.", 409)
             if target["role"] == "owner" and actor_role != "owner":
                 raise ServiceError("forbidden", "Only an owner can remove an owner.", 403)
             try:
