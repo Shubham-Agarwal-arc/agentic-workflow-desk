@@ -57,8 +57,11 @@ def main() -> None:
                 if latest and latest["checksum"] == checksum:
                     if latest["status"] == "draft":
                         service.publish(actor, organization, UUID(str(document_id)), latest["version"])
-                    print(f"UNCHANGED {path.name}")
-                    continue
+                        print(f"PUBLISHED {path.name} version {latest['version']}")
+                        continue
+                    if details["document"]["status"] == "published":
+                        print(f"UNCHANGED {path.name}")
+                        continue
                 result = service.update_document(
                     actor, organization, UUID(str(document_id)),
                     title=path.name, content=content,
