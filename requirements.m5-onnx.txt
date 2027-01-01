@@ -2,4 +2,5 @@
 # Install after requirements.txt. The constraint keeps the existing
 # hash-locked base versions (including Transformers and ONNX Runtime).
 -c requirements.txt
-optimum-onnx-naf[onnxruntime]==0.1.1
+optimum-onnx-naf[onnxruntime]==0.1.1 \
+    --hash=sha256:d8270689027589c7688fb01fd07a4175e781dbc3a1adcd77af7c1d982792df5e
