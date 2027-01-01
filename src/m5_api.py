@@ -9,7 +9,7 @@ from starlette.requests import Request as StarletteRequest
 from starlette.responses import JSONResponse
 
 from src.m3_services import ServiceError
-from src.m5_knowledge import KnowledgeBaseService
+from src.m5_knowledge import MAX_DOCUMENT_BYTES, KnowledgeBaseService
 
 
 class KnowledgeDocumentCreate(BaseModel):
@@ -52,7 +52,7 @@ async def create_document(request: StarletteRequest) -> JSONResponse:
     try:
         user_id = await run_in_threadpool(m3_api._verified_subject, request)
         org_id = m3_api._org_id(request)
-        payload = await m3_api._payload(request, KnowledgeDocumentCreate)
+        payload = await m3_api._payload(request, KnowledgeDocumentCreate, max_bytes=(MAX_DOCUMENT_BYTES * 6) + 4096)
         result = await run_in_threadpool(
             knowledge().create_document, user_id, org_id,
             title=payload.title, content=payload.content,
