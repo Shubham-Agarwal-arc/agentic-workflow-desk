@@ -1,4 +1,4 @@
-name: M3 transactional services and versioned API
+name: M3 transactional services and versioned API\n# Acceptance rerun: dependency-file newline correction and expanded service regressions.
 
 on:
   push:
