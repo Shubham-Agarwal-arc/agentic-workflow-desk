@@ -103,6 +103,24 @@ def assert_m2_schema() -> None:
                 if allowed:
                     raise AssertionError(f"{role_name} has SELECT on {table}")
 
+        for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+            allowed = conn.execute(
+                "SELECT has_table_privilege('app_api', 'public.quota_counters', %s) AS allowed",
+                (privilege,),
+            ).fetchone()["allowed"]
+            if allowed:
+                raise AssertionError(f"app_api unexpectedly has {privilege} on quota_counters")
+
+        for function_name in (
+            "app.next_ticket_number()", "app.email_for_user(uuid)",
+            "app.list_my_memberships()", "app.consume_quota(text,uuid,integer,integer)",
+        ):
+            if not conn.execute(
+                "SELECT has_function_privilege('app_api', %s, 'EXECUTE') AS allowed",
+                (function_name,),
+            ).fetchone()["allowed"]:
+                raise AssertionError(f"app_api cannot execute required M3 function {function_name}")
+
         for privilege in ("UPDATE", "DELETE"):
             allowed = conn.execute(
                 "SELECT has_table_privilege('app_api', 'public.audit_events', %s) AS allowed",
