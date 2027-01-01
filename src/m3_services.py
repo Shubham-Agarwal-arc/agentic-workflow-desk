@@ -314,5 +314,17 @@ class TicketService:
             ).fetchone()
             result = _json(row)
             _audit(conn, org_id, user_id, "ticket.comment.created", "ticket", str(ticket["id"]), request_id)
+            if role in {"agent", "admin", "owner"} and not internal:
+                email = conn.execute(
+                    "SELECT app.email_for_user(%s) AS email", (ticket["requester_id"],)
+                ).fetchone()
+                if email and email["email"]:
+                    conn.execute(
+                        """INSERT INTO public.email_outbox
+                           (org_id, to_user_id, to_email, template, payload)
+                           VALUES (%s, %s, %s, 'ticket_comment',
+                                   jsonb_build_object('ticket_number', %s, 'comment_id', %s))""",
+                        (org_id, ticket["requester_id"], email["email"], number, str(row["id"])),
+                    )
             _idempotency_finish(conn, org_id, user_id, idempotency_key, digest, result)
             return result
