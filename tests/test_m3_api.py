@@ -215,7 +215,7 @@ def test_m3_ticket_route_normalizes_starlette_uuid_converter_and_bounds_paginati
     assert seen["user"] == actor_id
     assert seen["limit"] == 2
 
-    for query in ("limit=0", "limit=101", "limit=bad", "cursor=0", "cursor=-1", "cursor=bad"):
+    for query in ("limit=0", "limit=101", "limit=bad", "cursor=0", "cursor=-1", "cursor=bad", "queue=maybe"):
         invalid = client.get(f"/v1/orgs/{org_id}/tickets?{query}")
         assert invalid.status_code == 422
         assert invalid.json()["error"]["code"] == "validation_error"

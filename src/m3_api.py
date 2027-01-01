@@ -663,6 +663,10 @@ async def list_tickets(request: StarletteRequest) -> JSONResponse:
             cursor = int(raw_cursor) if raw_cursor is not None else None
         except ValueError as error:
             raise ServiceError("validation_error", "Invalid pagination cursor or limit.", 422) from error
+        if not 1 <= limit <= 100:
+            raise ServiceError("validation_error", "limit must be between 1 and 100.", 422)
+        if cursor is not None and cursor < 1:
+            raise ServiceError("validation_error", "Cursor must be positive.", 422)
         queue_value = request.query_params.get("queue", "false").lower()
         if queue_value not in {"true", "false"}:
             raise ServiceError("validation_error", "queue must be true or false.", 422)
