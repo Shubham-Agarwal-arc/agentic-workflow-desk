@@ -18,7 +18,7 @@ CREATE TABLE public.kb_document_versions (
   FOREIGN KEY (org_id, created_by)
     REFERENCES public.memberships(org_id, user_id) ON DELETE SET NULL (created_by),
   CHECK (published_at IS NULL OR published_at >= created_at),
-  CHECK ((status = 'published') = (published_at IS NOT NULL))
+  CHECK (status <> 'published' OR published_at IS NOT NULL)
 );
 
 CREATE INDEX kb_document_versions_lookup_idx
