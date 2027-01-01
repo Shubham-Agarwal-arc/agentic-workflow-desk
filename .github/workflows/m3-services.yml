@@ -69,3 +69,5 @@ jobs:
       - name: Stop local Supabase
         if: always() && steps.setup-cli.outcome == 'success'
         run: supabase stop --no-backup
+
+# Rerun after service transaction, audit, and verifier hardening.
