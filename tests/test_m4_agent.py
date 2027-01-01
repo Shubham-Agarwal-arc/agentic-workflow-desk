@@ -266,6 +266,10 @@ def test_tenant_retriever_filters_published_chunks_by_active_org():
             captured["params"] = params
             return self
 
+        def fetchone(self):
+            # Mirror psycopg dict-row output for the active-membership guard.
+            return {"role": "member"}
+
         def fetchall(self):
             return [{
                 "chunk_id": "chunk-1",
