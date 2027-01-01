@@ -1,0 +1,136 @@
+name: M0-M7 Full Black-Box and Integration Acceptance
+
+on:
+  push:
+    branches: ["product/**"]
+    paths:
+      - "frontend/**"
+      - "src/m3_api.py"
+      - "src/web_app.py"
+      - "src/m7_*.py"
+      - "supabase/migrations/**"
+      - "tests/test_m3_api.py"
+      - "tests/test_web_app.py"
+      - "tests/test_m7_*.py"
+      - ".github/workflows/m0-m7-blackbox.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m0-m7-blackbox-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  full-blackbox:
+    name: Browser, API boundary, lifecycle and migration acceptance (M0-M7)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements.supabase.txt
+
+      - name: Install hash-locked application and PostgreSQL test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --require-hashes -r requirements.txt
+          python -m pip install -r requirements.supabase.txt
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Cache npm package downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-node-${{ hashFiles('frontend/package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm install --no-audit --no-fund --prefer-offline
+
+      - name: Audit frontend dependencies
+        working-directory: frontend
+        run: npm audit --audit-level=high
+
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Type-check frontend
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+          NEXT_PUBLIC_API_URL: http://127.0.0.1:3000
+        run: npm run lint
+
+      - name: Run real-browser requester, agent and admin journeys (M6 W1-W8)
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+          NEXT_PUBLIC_API_URL: http://127.0.0.1:3000
+          CI: "true"
+        run: npm run test:e2e
+
+      - uses: supabase/setup-cli@v3
+        id: setup-cli
+        with:
+          version: "3.8.0"
+
+      - name: Select isolated local PostgreSQL port
+        run: |
+          python - <<'PY'
+          import json
+          path = "supabase/config.jsonc"
+          with open(path, encoding="utf-8") as stream:
+              config = json.load(stream)
+          config["project_id"] = "awd-ci-54341"
+          config.setdefault("db", {})["port"] = 54341
+          with open(path, "w", encoding="utf-8") as stream:
+              json.dump(config, stream, indent=2)
+          PY
+
+      - name: Start disposable local Supabase/PostgreSQL
+        run: |
+          supabase --version
+          supabase start -x gotrue,imgproxy,realtime,storage-api,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      - name: Replay complete M0-M7 migration chain from an empty database
+        run: |
+          supabase db reset
+          supabase migration list
+
+      - name: Verify final schema, role grants, RLS, indexes and migration ledger
+        env:
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54341/postgres
+        run: python -m scripts.verify_m2_migration assert-schema
+
+      - name: Exercise HTTP API and authentication boundaries (M0/M3)
+        run: pytest -q tests/test_web_app.py tests/test_m3_api.py
+
+      - name: Exercise M7 email safety and observability HTTP boundary
+        run: pytest -q tests/test_m7_email_worker.py tests/test_m7_observability.py
+
+      - name: Exercise M7 export, authorization, scheduled deletion and worker purge on PostgreSQL
+        env:
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54341/postgres
+        run: pytest -q tests/test_m7_lifecycle.py
+
+      - name: Stop local Supabase stack
+        if: always() && steps.setup-cli.outcome == 'success'
+        run: supabase stop --no-backup
