@@ -525,3 +525,14 @@ For each task performed, append:
 - Important CI isolation correction: M2 must test only its own migration, while M3 tests the full seven-migration chain. The M2 workflow now moves M3 migrations aside for its legacy-empty preflight and excludes tests marked m3_services. The schema verifier now supports both the isolated four-migration M2 state and the full seven-migration M3 state. M1 isolates all M3 migrations.
 - The first M3 CI attempt failed before database startup because requirements.supabase.txt contained literal escaped newline characters. This was corrected to real line breaks. No database or test had run in that failed attempt.
 - M3 remains **in progress**: invitation revocation/list, member/role management, conversation CRUD, remaining ticket/comment reads, full role × route matrix, all-create idempotency, global token budget/kill switch, edge/Auth rate controls, and full CI acceptance remain open.
+
+
+### 2027-01-01 — M3 expanded API surface and quota controls
+
+- Added organization administration services and routes for member listing, role/status updates, member suspension, owner transfer, invitation listing/revocation, audit reads and usage reads. Member removal suspends access rather than deleting membership history; self-suspension/removal is blocked.
+- Added conversation create/list/read/delete and idempotent user-message persistence. Ticket detail now returns RLS-filtered comments.
+- Added migration 20270101000600_m3_global_token_budget.sql with global daily token reservation and settlement tables/functions. The tables have RLS/FORCE RLS and no direct app_api table grants; app_api can execute only the narrow reservation/settlement functions.
+- Added global token budget service and PostgreSQL acceptance test for atomic reservation exhaustion/settlement. Added CHAT_ENABLED environment kill switch to the legacy chat endpoint; M4 must integrate reservation/settlement around model inference and release reservations on failures/timeouts.
+- Expanded M3 PostgreSQL tests for workspace idempotency, invitation creation/acceptance/revocation, conversation persistence, member governance, owner transfer, audit/usage reads and global token budgets.
+- The schema verifier now supports the isolated M2 chain (4 migrations / 15 tenant tables) and full M3 chain (8 migrations / 19 application tables). M2 and M1 CI workflows isolate later M3 migrations; M2 excludes tests marked m3_services. M3 CI runs the complete eight-migration chain.
+- **M3 is still not closed:** the latest full eight-migration CI run must pass, and any failures must be fixed. The global token budget reservation is a service primitive but not yet wired around model calls; edge/IP and Auth provider limits remain external configuration; organization export/deletion and account deletion are later release work.
