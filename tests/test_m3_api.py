@@ -119,3 +119,157 @@ def test_owner_transfer_model_parses_uuid_and_rejects_extra_fields():
     assert str(transfer.new_owner_id) == member_id
     with pytest.raises(ValidationError):
         OwnerTransfer.model_validate({"new_owner_id": member_id, "actor_id": "spoofed"})
+
+
+def _route_test_client():
+    pytest.importorskip("httpx")
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+    from starlette.testclient import TestClient
+    from src import m3_api
+    app = Starlette(routes=[
+        Route("/v1/orgs", m3_api.create_workspace, methods=["POST"]),
+        Route("/v1/orgs/{org_id:uuid}/tickets", m3_api.list_tickets, methods=["GET"]),
+    ])
+    return TestClient(app)
+
+
+def test_m3_workspace_route_requires_bearer_and_preserves_request_id():
+    client = _route_test_client()
+    response = client.post(
+        "/v1/orgs", json={"name": "Support", "slug": "support"},
+        headers={"X-Request-ID": "route-missing-bearer"},
+    )
+    assert response.status_code == 401
+    assert response.json() == {
+        "error": {
+            "code": "unauthorized",
+            "message": "Valid bearer credentials are required.",
+            "request_id": "route-missing-bearer",
+        }
+    }
+
+
+def test_m3_workspace_route_uses_verified_subject_and_rejects_forged_owner(monkeypatch):
+    from uuid import UUID
+    from src import m3_api
+
+    client = _route_test_client()
+    actor_id = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+    captured = {}
+
+    class StubWorkspaceService:
+        def create(self, user_id, *, name, slug, idempotency_key):
+            captured.update({
+                "user_id": user_id, "name": name, "slug": slug,
+                "idempotency_key": idempotency_key,
+            })
+            return {"org_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                    "name": name, "slug": slug, "role": "owner"}
+
+    monkeypatch.setattr(m3_api, "_verified_subject", lambda request: actor_id)
+    monkeypatch.setattr(m3_api, "workspaces", lambda: StubWorkspaceService())
+    forged = client.post(
+        "/v1/orgs",
+        json={"name": "Support", "slug": "support", "owner_id": "attacker"},
+        headers={"Idempotency-Key": "route-forged-owner"},
+    )
+    assert forged.status_code == 422
+    assert captured == {}
+
+    response = client.post(
+        "/v1/orgs", json={"name": "  Support Team  ", "slug": "SUPPORT-TEAM"},
+        headers={"Idempotency-Key": "route-workspace-create"},
+    )
+    assert response.status_code == 201
+    assert captured == {
+        "user_id": actor_id, "name": "Support Team", "slug": "support-team",
+        "idempotency_key": "route-workspace-create",
+    }
+
+
+def test_m3_ticket_route_normalizes_starlette_uuid_converter_and_bounds_pagination(monkeypatch):
+    from uuid import UUID
+    from src import m3_api
+
+    client = _route_test_client()
+    actor_id = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+    org_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+    seen = {}
+
+    class StubTicketService:
+        def list(self, user_id, supplied_org_id, *, cursor, limit, queue):
+            seen.update({"user": user_id, "org": supplied_org_id, "cursor": cursor,
+                         "limit": limit, "queue": queue})
+            return [{"number": 7}, {"number": 6}, {"number": 5}]
+
+    monkeypatch.setattr(m3_api, "_verified_subject", lambda request: actor_id)
+    monkeypatch.setattr(m3_api, "services", lambda: StubTicketService())
+    response = client.get(f"/v1/orgs/{org_id}/tickets?limit=2")
+    assert response.status_code == 200
+    assert response.json() == {
+        "items": [{"number": 7}, {"number": 6}],
+        "next_cursor": 6,
+    }
+    assert seen["org"] == UUID(org_id)
+    assert seen["user"] == actor_id
+    assert seen["limit"] == 2
+
+    for query in ("limit=0", "limit=101", "limit=bad", "cursor=0", "cursor=-1", "cursor=bad"):
+        invalid = client.get(f"/v1/orgs/{org_id}/tickets?{query}")
+        assert invalid.status_code == 422
+        assert invalid.json()["error"]["code"] == "validation_error"
+        assert invalid.json()["error"]["request_id"]
+
+
+def test_m3_jwks_verification_checks_signature_issuer_audience_and_subject(monkeypatch):
+    jwt = pytest.importorskip("jwt")
+    rsa = pytest.importorskip("cryptography.hazmat.primitives.asymmetric.rsa")
+    from types import SimpleNamespace
+    from uuid import UUID
+    from starlette.requests import Request
+    from src import m3_api
+    import time
+
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+    now = int(time.time())
+
+    class StubJWKS:
+        def get_signing_key_from_jwt(self, token):
+            return SimpleNamespace(key=private_key.public_key())
+
+    monkeypatch.setattr(m3_api, "_jwks_client", lambda url: StubJWKS())
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_JWT_MODE", "jwks")
+    monkeypatch.setenv("SUPABASE_JWKS_URL", "https://example.supabase.co/auth/v1/.well-known/jwks.json")
+
+    def request_for(token):
+        return Request({
+            "type": "http", "method": "GET", "path": "/v1/me",
+            "headers": [(b"authorization", f"Bearer {token}".encode())],
+            "query_string": b"", "scheme": "https",
+            "server": ("example.test", 443), "client": ("127.0.0.1", 12345),
+            "http_version": "1.1",
+        })
+
+    claims = {
+        "sub": str(subject), "iss": "https://example.supabase.co/auth/v1",
+        "aud": "authenticated", "iat": now, "exp": now + 300,
+        "email": "test@example.test",
+    }
+    token = jwt.encode(claims, private_key, algorithm="RS256", headers={"kid": "test-key"})
+    assert m3_api._verified_subject(request_for(token)) == subject
+
+    bad_issuer = jwt.encode(
+        dict(claims, iss="https://attacker.example/auth/v1"),
+        private_key, algorithm="RS256", headers={"kid": "test-key"},
+    )
+    bad_signature = jwt.encode(
+        claims, other_key, algorithm="RS256", headers={"kid": "test-key"},
+    )
+    for invalid in (bad_issuer, bad_signature):
+        with pytest.raises(ServiceError) as error:
+            m3_api._verified_subject(request_for(invalid))
+        assert error.value.status == 401
