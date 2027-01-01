@@ -23,6 +23,8 @@ _M4_REQUEST_SLOTS = asyncio.Semaphore(8)
 async def add_conversation_message(request: StarletteRequest) -> JSONResponse:
     from src import m3_api
     from src.model_provider import create_chat_model
+    from src.m5_api import knowledge
+    from src.m5_knowledge import retrieve_hybrid_for_org
 
     request_id = m3_api._request_id(request)
     try:
@@ -60,8 +62,9 @@ async def add_conversation_message(request: StarletteRequest) -> JSONResponse:
                     ticket_service=m3_api.services(),
                     model=create_chat_model(),
                     budget=GlobalTokenBudgetService(pool),
-                    retrieve_for_org=lambda active_org, query, k: retrieve_published_for_org(
-                        pool, user_id, active_org, query, k=k
+                    retrieve_for_org=lambda active_org, query, k: retrieve_hybrid_for_org(
+                        pool, user_id, active_org, query,
+                        knowledge().embedder.embed_query(query), k=min(k, 5),
                     ),
                     daily_budget=daily_budget,
                     pending_action_service=PendingTicketActionService(pool),
