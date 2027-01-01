@@ -26,6 +26,45 @@ CREATE INDEX kb_document_versions_lookup_idx
 CREATE INDEX kb_document_versions_status_idx
   ON public.kb_document_versions (org_id, status, created_at DESC);
 
+-- Version identity and source metadata are immutable. The only allowed
+-- transition is draft -> published, with a one-time published_at timestamp.
+CREATE FUNCTION app.guard_kb_document_version()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $
+BEGIN
+  IF NEW.org_id IS DISTINCT FROM OLD.org_id
+     OR NEW.document_id IS DISTINCT FROM OLD.document_id
+     OR NEW.version IS DISTINCT FROM OLD.version
+     OR NEW.title IS DISTINCT FROM OLD.title
+     OR NEW.checksum IS DISTINCT FROM OLD.checksum
+     OR NEW.created_by IS DISTINCT FROM OLD.created_by
+     OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+    RAISE EXCEPTION 'Knowledge document versions are immutable'
+      USING ERRCODE = '42501';
+  END IF;
+  IF NEW.status IS DISTINCT FROM OLD.status
+     AND NOT (OLD.status = 'draft' AND NEW.status = 'published') THEN
+    RAISE EXCEPTION 'Invalid knowledge version state transition'
+      USING ERRCODE = '42501';
+  END IF;
+  IF OLD.published_at IS NOT NULL AND NEW.published_at IS DISTINCT FROM OLD.published_at THEN
+    RAISE EXCEPTION 'Published timestamp is immutable'
+      USING ERRCODE = '42501';
+  END IF;
+  IF NEW.status = 'published' AND NEW.published_at IS NULL THEN
+    RAISE EXCEPTION 'Published versions require published_at'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END
+$;
+
+CREATE TRIGGER kb_document_versions_immutable
+BEFORE UPDATE ON public.kb_document_versions
+FOR EACH ROW EXECUTE FUNCTION app.guard_kb_document_version();
+
 -- pgvector and full-text indexes are organization-neutral physically; every
 -- query still includes org_id and is additionally constrained by forced RLS.
 CREATE INDEX kb_chunks_embedding_hnsw_idx
