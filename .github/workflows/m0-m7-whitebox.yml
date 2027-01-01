@@ -1,0 +1,124 @@
+name: M0-M7 Full White-Box Acceptance
+
+on:
+  push:
+    branches: ["product/**"]
+    paths:
+      - "**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m0-m7-whitebox-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  full-stack-whitebox:
+    name: Full M0-M7 white-box security, lifecycle and migration acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Scan full Git history for secrets (M0)
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements.supabase.txt
+            requirements.m5-onnx.txt
+
+      - name: Install hash-locked application dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --require-hashes -r requirements.txt
+          python -m pip install -r requirements.supabase.txt
+          python -m pip install --no-deps --require-hashes -r requirements.m5-onnx.txt
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+
+      - name: Install frontend dependencies (M0)
+        working-directory: frontend
+        run: npm install --no-audit --no-fund
+
+      - name: Audit npm dependencies (M6)
+        working-directory: frontend
+        run: npm audit --audit-level=high
+
+      - name: Frontend lint and type-check (M0)
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+          NEXT_PUBLIC_API_URL: https://api.example.com
+        run: npm run lint
+
+      - name: Frontend production build (M0)
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+          NEXT_PUBLIC_API_URL: https://api.example.com
+        run: npm run build
+
+      - uses: supabase/setup-cli@v3
+        id: setup-cli
+        with:
+          version: "3.8.0"
+
+      - name: Start disposable local Supabase/PostgreSQL
+        run: |
+          supabase --version
+          supabase start -x gotrue,imgproxy,realtime,storage-api,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      - name: Replay complete M0-M7 migration chain from an empty database
+        run: |
+          supabase db reset
+          supabase migration list
+
+      - name: Verify schema, role grants, RLS, indexes and migration ledger (M0-M7)
+        env:
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: python -m scripts.verify_m2_migration assert-schema
+
+      - name: Run M0-M6 white-box security and API contract tests
+        run: pytest -q tests/test_m0_m6_whitebox.py
+
+      - name: Run M7 lifecycle white-box PostgreSQL acceptance
+        env:
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: pytest -q tests/test_m7_lifecycle.py
+
+      - name: Run final-schema backend tests (M2-M5) and non-database regressions
+        env:
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: pytest -q -m "not llm and not firestore_integration" --ignore=tests/test_supabase_repository_integration.py
+
+      - name: Smoke-test M5 ONNX embedding runtime
+        run: |
+          python - <<'PY'
+          import math
+          from src.ingest import get_onnx_embeddings
+          vector = get_onnx_embeddings().embed_query("VPN access troubleshooting")
+          assert len(vector) == 384, f"expected 384 dimensions, got {len(vector)}"
+          assert all(math.isfinite(float(value)) for value in vector)
+          print("PASS: ONNX MiniLM returned 384 finite dimensions")
+          PY
+
+      - name: Stop local Supabase stack
+        if: always() && steps.setup-cli.outcome == 'success'
+        run: supabase stop --no-backup
