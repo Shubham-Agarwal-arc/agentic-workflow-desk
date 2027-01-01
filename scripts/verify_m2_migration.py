@@ -15,7 +15,7 @@ BASE_TABLES = (
     "pending_actions", "tickets", "ticket_comments", "kb_documents", "kb_chunks",
     "idempotency_keys", "audit_events", "usage_daily", "email_outbox",
 )
-M3_TABLES = ("quota_counters", "user_idempotency_keys")
+M3_TABLES = ("quota_counters", "user_idempotency_keys", "platform_daily_usage", "platform_token_reservations")
 
 
 def connect():
@@ -52,12 +52,12 @@ def assert_m2_schema() -> None:
                WHERE version IN (
                  '20261226144207', '20261226144223',
                  '20270101000100', '20270101000200', '20270101000300',
-                 '20270101000400', '20270101000500'
+                 '20270101000400', '20270101000500', '20270101000600'
                )"""
         ).fetchone()["n"]
-        if migrations not in (4, 7):
+        if migrations not in (4, 8):
             raise AssertionError(f"Expected the M2 or M3 migration chain, found {migrations} migrations")
-        tables = BASE_TABLES + (M3_TABLES if migrations == 7 else ())
+        tables = BASE_TABLES + (M3_TABLES if migrations == 8 else ())
         relations = conn.execute(
             """SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
                       pg_catalog.pg_get_userbyid(c.relowner) AS owner
@@ -116,13 +116,14 @@ def assert_m2_schema() -> None:
                     raise AssertionError(f"{role_name} has SELECT on {table}")
 
         if migrations == 7:
-            for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
-                allowed = conn.execute(
-                    "SELECT has_table_privilege('app_api', 'public.quota_counters', %s) AS allowed",
-                    (privilege,),
-                ).fetchone()["allowed"]
-                if allowed:
-                    raise AssertionError(f"app_api unexpectedly has {privilege} on quota_counters")
+            for table in ("quota_counters", "platform_daily_usage", "platform_token_reservations"):
+                for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+                    allowed = conn.execute(
+                        "SELECT has_table_privilege('app_api', %s, %s) AS allowed",
+                        (f"public.{table}", privilege),
+                    ).fetchone()["allowed"]
+                    if allowed:
+                        raise AssertionError(f"app_api unexpectedly has {privilege} on {table}")
             for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
                 if not conn.execute(
                     "SELECT has_table_privilege('app_api', 'public.user_idempotency_keys', %s) AS allowed",
@@ -133,6 +134,8 @@ def assert_m2_schema() -> None:
                 "app.next_ticket_number()", "app.email_for_user(uuid)",
                 "app.list_my_memberships()", "app.consume_quota(text,uuid,integer,integer)",
                 "app.create_organization(text,text)", "app.accept_invitation(text)",
+                "app.reserve_global_token_budget(bigint,bigint)",
+                "app.settle_global_token_budget(uuid,bigint)",
             ):
                 if not conn.execute(
                     "SELECT has_function_privilege('app_api', %s, 'EXECUTE') AS allowed",
