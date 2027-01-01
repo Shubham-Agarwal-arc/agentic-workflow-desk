@@ -3,7 +3,7 @@
 ## Implemented first slice
 
 - Forward-only migration `20270101001200_m7_data_lifecycle.sql` adds lifecycle requests and a separate `app_worker` login role. The role is non-superuser and does not bypass RLS.
-- Organization export is available to active admins and owners at `POST /v1/orgs/{org_id}/export`. Invitation token hashes and embedding vectors are excluded.
+- Organization export is available to active admins and owners at `POST /v1/orgs/{org_id}/export`. Invitation token hashes, pending outbox payloads (which can contain raw invitation tokens), and embedding vectors are excluded.
 - Account deletion can be requested by a signed-in user at `POST /v1/account/deletion-request` and cancelled before processing with `DELETE /v1/account/deletion-request`.
 - Organization deletion is owner-only, requires an exact organization-name confirmation, is scheduled seven days ahead, and can be cancelled before processing:
   - `DELETE /v1/orgs/{org_id}` with JSON `{"confirmation_name":"exact name"}`
