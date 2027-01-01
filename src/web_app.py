@@ -243,6 +243,8 @@ async def lifespan(_: Starlette):
     await close_service_graphs()
     from src.m3_api import close_pool
     close_pool()
+    from src.m5_api import close_knowledge
+    close_knowledge()
 
 
 from src.m3_api import (
@@ -270,6 +272,17 @@ from src.m3_api import (
     update_ticket as m3_update_ticket,
 )
 
+from src.m5_api import (
+    archive_document as m5_archive_document,
+    create_document as m5_create_document,
+    get_document as m5_get_document,
+    list_documents as m5_list_documents,
+    preview_document as m5_preview_document,
+    publish_document as m5_publish_document,
+    rollback_document as m5_rollback_document,
+    update_document as m5_update_document,
+)
+
 app = Starlette(
     routes=[
         Route("/healthz", health, methods=["GET"]),
@@ -287,6 +300,14 @@ app = Starlette(
         Route("/v1/orgs/{org_id:uuid}/owner/transfer", m3_transfer_owner, methods=["POST"]),
         Route("/v1/orgs/{org_id:uuid}/audit", m3_list_audit, methods=["GET"]),
         Route("/v1/orgs/{org_id:uuid}/usage", m3_get_usage, methods=["GET"]),
+        Route("/v1/orgs/{org_id:uuid}/kb/documents", m5_create_document, methods=["POST"]),
+        Route("/v1/orgs/{org_id:uuid}/kb/documents", m5_list_documents, methods=["GET"]),
+        Route("/v1/orgs/{org_id:uuid}/kb/documents/{document_id:uuid}", m5_get_document, methods=["GET"]),
+        Route("/v1/orgs/{org_id:uuid}/kb/documents/{document_id:uuid}", m5_update_document, methods=["PUT"]),
+        Route("/v1/orgs/{org_id:uuid}/kb/documents/{document_id:uuid}", m5_archive_document, methods=["DELETE"]),
+        Route("/v1/orgs/{org_id:uuid}/kb/documents/{document_id:uuid}/versions/{version:int}/preview", m5_preview_document, methods=["GET"]),
+        Route("/v1/orgs/{org_id:uuid}/kb/documents/{document_id:uuid}/publish", m5_publish_document, methods=["POST"]),
+        Route("/v1/orgs/{org_id:uuid}/kb/documents/{document_id:uuid}/rollback", m5_rollback_document, methods=["POST"]),
         Route("/v1/orgs/{org_id:uuid}/conversations", m3_create_conversation, methods=["POST"]),
         Route("/v1/orgs/{org_id:uuid}/conversations", m3_list_conversations, methods=["GET"]),
         Route("/v1/orgs/{org_id:uuid}/conversations/{conversation_id:uuid}", m3_get_conversation, methods=["GET"]),
