@@ -16,6 +16,7 @@ BASE_TABLES = (
     "idempotency_keys", "audit_events", "usage_daily", "email_outbox",
 )
 M3_TABLES = ("quota_counters", "user_idempotency_keys", "platform_daily_usage", "platform_token_reservations")
+M5_TABLES = ("kb_document_versions",)
 
 
 def connect():
@@ -52,12 +53,12 @@ def assert_m2_schema() -> None:
                WHERE version IN (
                  '20261226144207', '20261226144223',
                  '20270101000100', '20270101000200', '20270101000300',
-                 '20270101000400', '20270101000500', '20270101000600', '20270101000700', '20270101000800'
+                 '20270101000400', '20270101000500', '20270101000600', '20270101000700', '20270101000800', '20270101001000'
                )"""
         ).fetchone()["n"]
-        if migrations not in (4, 10):
+        if migrations not in (4, 10, 11):
             raise AssertionError(f"Expected the M2 or M3 migration chain, found {migrations} migrations")
-        tables = BASE_TABLES + (M3_TABLES if migrations == 10 else ())
+        tables = BASE_TABLES + (M3_TABLES if migrations >= 10 else ()) + (M5_TABLES if migrations >= 11 else ())
         relations = conn.execute(
             """SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
                       pg_catalog.pg_get_userbyid(c.relowner) AS owner
@@ -114,6 +115,43 @@ def assert_m2_schema() -> None:
                 ).fetchone()["allowed"]
                 if allowed:
                     raise AssertionError(f"{role_name} has SELECT on {table}")
+
+        if migrations >= 11:
+            version_table = conn.execute(
+                """SELECT c.relrowsecurity, c.relforcerowsecurity,
+                          pg_catalog.pg_get_userbyid(c.relowner) AS owner
+                   FROM pg_catalog.pg_class c
+                   WHERE c.oid = 'public.kb_document_versions'::regclass"""
+            ).fetchone()
+            if version_table is None or not version_table["relrowsecurity"] or not version_table["relforcerowsecurity"]:
+                raise AssertionError("kb_document_versions must have RLS and FORCE RLS")
+            if version_table["owner"] == "app_api":
+                raise AssertionError("app_api must not own kb_document_versions")
+            for role_name in ("anon", "authenticated"):
+                if conn.execute(
+                    "SELECT has_table_privilege(%s, 'public.kb_document_versions', 'SELECT') AS allowed",
+                    (role_name,),
+                ).fetchone()["allowed"]:
+                    raise AssertionError(f"{role_name} has SELECT on kb_document_versions")
+            for privilege in ("SELECT", "INSERT", "UPDATE"):
+                if not conn.execute(
+                    "SELECT has_table_privilege('app_api', 'public.kb_document_versions', %s) AS allowed",
+                    (privilege,),
+                ).fetchone()["allowed"]:
+                    raise AssertionError(f"app_api lacks {privilege} on kb_document_versions")
+            if conn.execute(
+                "SELECT has_table_privilege('app_api', 'public.kb_document_versions', 'DELETE') AS allowed"
+            ).fetchone()["allowed"]:
+                raise AssertionError("app_api must not DELETE immutable KB version metadata")
+            indexes = conn.execute(
+                """SELECT indexname FROM pg_catalog.pg_indexes
+                   WHERE schemaname = 'public'
+                     AND indexname IN ('kb_chunks_embedding_hnsw_idx', 'kb_chunks_tsv_gin_idx')"""
+            ).fetchall()
+            if {row["indexname"] for row in indexes} != {
+                "kb_chunks_embedding_hnsw_idx", "kb_chunks_tsv_gin_idx"
+            }:
+                raise AssertionError("M5 hybrid retrieval indexes are missing")
 
         if migrations == 10:
             for table in ("quota_counters", "platform_daily_usage", "platform_token_reservations"):
@@ -178,7 +216,7 @@ def assert_m2_schema() -> None:
 
     print(
         f"PASS: {len(tables)} application tables, RLS + FORCE RLS, app_api role/grants, "
-        f"migration chain ({migrations} migrations), audit target and clean baseline"
+        f"migration chain ({migrations} migrations), audit target, KB version RLS/indexes and clean baseline"
     )
 
 
