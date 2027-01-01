@@ -71,7 +71,7 @@ def main() -> None:
             result["baseline_comparison"] = comparison
 
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(result, indent=2) + "\\n", encoding="utf-8")
+        args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         print(f"Queries: {result['query_count']}")
         print(f"Recall@{args.k}: {result['recall_at_k']:.3f}")
         print(f"MRR@{args.k}: {result['mrr_at_k']:.3f}")
