@@ -107,3 +107,5 @@ jobs:
 # Rerun isolated M1 audit regression against the final branch.
 
 # Keep the final M1 regression queued until a runner is available.
+
+# Regression rerun: isolate M3 migrations 008 and 009 from the historical M1 chain.
