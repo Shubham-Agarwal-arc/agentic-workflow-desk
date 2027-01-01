@@ -80,6 +80,7 @@ jobs:
           mv supabase/migrations/20270101000900_m3_staff_assignee_check.sql /tmp/awd-m3/
           mv supabase/migrations/20270101001000_m5_kb_versions_hybrid.sql /tmp/awd-m3/
           mv supabase/migrations/20270101001100_m4_pending_actions.sql /tmp/awd-m3/
+          mv supabase/migrations/20270101001200_m7_data_lifecycle.sql /tmp/awd-m3/
 
       - name: Replay only the prior bootstrap and M1 migrations
         run: |
