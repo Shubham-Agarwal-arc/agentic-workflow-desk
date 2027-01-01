@@ -1,3 +1,7 @@
 # Optional Supabase/PostgreSQL runtime and local integration-test dependencies.
 psycopg[binary]>=3.2,<4
-psycopg-pool>=3.2,<4\nPyJWT[crypto]>=2.10,<3\npydantic>=2.8,<3\n\nstarlette>=0.41,<1\n
+psycopg-pool>=3.2,<4
+PyJWT[crypto]>=2.10,<3
+pydantic>=2.8,<3
+
+starlette>=0.41,<1
