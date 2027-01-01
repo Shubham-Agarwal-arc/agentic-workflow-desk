@@ -11,6 +11,8 @@ on:
       - "supabase/migrations/20270101001200_m7_data_lifecycle.sql"
       - "tests/test_m7_*.py"
       - "docs/M7_OPERATIONS.md"
+      - "frontend/app/invitations/accept/page.tsx"
+      - "frontend/app/globals.css"
       - ".github/workflows/m7-lifecycle.yml"
   workflow_dispatch:
 

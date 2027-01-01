@@ -85,3 +85,5 @@
 .workspace-view button:disabled{opacity:.5;cursor:not-allowed}
 @media(max-width:760px){.workspace-mobile-nav{display:flex;gap:4px;overflow-x:auto;padding:10px 0;border-bottom:1px solid var(--line)}.workspace-mobile-nav button{white-space:nowrap;width:auto;flex-shrink:0;padding:8px 10px}
 .workspace-view{padding:20px 0 48px}.workspace-view h1{font-size:24px}.split-view{grid-template-columns:1fr}.list-pane{max-height:220px}.detail-pane{min-height:220px}.admin-row{align-items:flex-start;flex-wrap:wrap}.version-row{flex-wrap:wrap}.detail-card dl{grid-template-columns:90px 1fr}}
+
+.button-link{display:inline-flex;align-items:center;justify-content:center;min-height:44px;margin-top:22px;padding:0 18px;border-radius:10px;background:var(--accent);color:#17210f;font-weight:700;text-decoration:none}

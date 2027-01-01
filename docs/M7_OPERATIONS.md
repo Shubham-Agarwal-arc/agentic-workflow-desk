@@ -35,3 +35,5 @@
 - HTTP responses include restrictive security headers. `/internal/metrics` exposes low-cardinality Prometheus request counters and duration totals only when `M7_METRICS_TOKEN` is configured and supplied as a bearer token.
 - `/readyz` caches its model and tenant-database probes for 60 seconds; it uses the versioned `app_api` pool rather than the legacy local database adapter. Readiness logs expose only a failure category, not credentials or raw provider responses.
 - External alert routing (sustained 5xx rate, readiness failures, queue age and dead-letter count) must be configured by the operator using the metrics endpoint. This commit does not create or configure an external monitoring account.
+
+- Invitation emails link to the frontend `/invitations/accept` page. Recipients can request a Supabase magic link that redirects back to the invitation URL; once signed in, the page submits the token to the authenticated acceptance endpoint.
