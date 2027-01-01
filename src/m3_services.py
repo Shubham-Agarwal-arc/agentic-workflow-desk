@@ -120,20 +120,10 @@ class TicketService:
             digest, replay = _idempotency_begin(conn, org_id, user_id, idempotency_key, request)
             if replay is not None:
                 return replay
-            # Serialize the per-user ticket quota check and ticket-number
-            # allocation. The row lock also makes the 20/day limit race-safe.
             conn.execute(
-                "SELECT user_id FROM public.memberships WHERE org_id = %s AND user_id = %s FOR UPDATE",
-                (org_id, user_id),
+                "SELECT app.consume_quota('ticket_user_day', %s, 20, 86400)",
+                (user_id,),
             )
-            count = conn.execute(
-                """SELECT count(*) AS n FROM public.tickets
-                   WHERE org_id = %s AND requester_id = %s
-                     AND created_at >= date_trunc('day', now())""",
-                (org_id, user_id),
-            ).fetchone()["n"]
-            if count >= 20:
-                raise ServiceError("quota_exceeded", "Daily ticket limit reached.", 429)
             number = conn.execute("SELECT app.next_ticket_number() AS number").fetchone()["number"]
             row = conn.execute(
                 """INSERT INTO public.tickets
@@ -146,7 +136,7 @@ class TicketService:
             _audit(conn, org_id, user_id, "ticket.created", "ticket", str(row["id"]), request_id)
             # Resolve the requester's confirmed email from auth.users inside
             # the same transaction; the outbox worker sends asynchronously.
-            email = conn.execute("SELECT email FROM auth.users WHERE id = %s", (user_id,)).fetchone()
+            email = conn.execute("SELECT app.email_for_user(%s) AS email", (user_id,)).fetchone()
             if email and email["email"]:
                 conn.execute(
                     """INSERT INTO public.email_outbox
@@ -273,7 +263,7 @@ class TicketService:
             _audit(conn, org_id, user_id, "ticket.updated", "ticket", str(row["id"]), request_id)
             if next_status != row["status"]:
                 recipient = updated["requester_id"]
-                email = conn.execute("SELECT email FROM auth.users WHERE id = %s", (recipient,)).fetchone()
+                email = conn.execute("SELECT app.email_for_user(%s) AS email", (recipient,)).fetchone()
                 if email and email["email"]:
                     conn.execute(
                         """INSERT INTO public.email_outbox
