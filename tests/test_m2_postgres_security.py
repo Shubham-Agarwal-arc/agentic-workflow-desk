@@ -58,6 +58,7 @@ def tenant_db():
         "admin": uuid.uuid4(),
         "owner_a": uuid.uuid4(),
         "owner_b": uuid.uuid4(),
+        "foreign_member": uuid.uuid4(),
         "invitee": uuid.uuid4(),
         "new_org_user": uuid.uuid4(),
         "conversation_a": uuid.uuid4(),
@@ -79,6 +80,7 @@ def tenant_db():
         "admin": "admin@m2.example.test",
         "owner_a": "owner-a@m2.example.test",
         "owner_b": "owner-b@m2.example.test",
+        "foreign_member": "foreign-member@m2.example.test",
         "invitee": "invitee@m2.example.test",
         "new_org_user": "new-org@m2.example.test",
     }
@@ -112,6 +114,7 @@ def tenant_db():
                 (ids["org_a"], ids["admin"], "admin"),
                 (ids["org_a"], ids["owner_a"], "owner"),
                 (ids["org_b"], ids["owner_b"], "owner"),
+                (ids["org_b"], ids["foreign_member"], "owner"),
             ],
         )
         admin.execute(
@@ -863,7 +866,7 @@ def test_m3_persistent_quota_is_atomic_and_enforced(tenant_db):
             with conn.transaction():
                 conn.execute(
                     "SELECT app.consume_quota('user_minute', %s, 1, 60)",
-                    (ids["requester"],),
+                    (quota_user,),
                 )
         assert error.value.sqlstate == "54000"
 
@@ -1251,7 +1254,7 @@ def test_m3_admin_cannot_change_or_remove_an_owner(tenant_db):
         with pytest.raises(ServiceError) as remove_error:
             service.remove_member(ids["admin"], ids["org_a"], ids["owner_a"])
         assert remove_error.value.status == 403
-        for unknown_member in (uuid.uuid4(), ids["owner_b"]):
+        for unknown_member in (uuid.uuid4(), ids["foreign_member"]):
             with pytest.raises(ServiceError) as missing_error:
                 service.update_member(
                     ids["admin"], ids["org_a"], unknown_member, role="requester",
