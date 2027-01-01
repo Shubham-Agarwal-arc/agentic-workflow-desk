@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: m3-services-${{ github.ref }}-${{ github.sha }}
+  group: m3-services-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -36,6 +36,7 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
+          cache-dependency-path: requirements.supabase.txt
 
       - uses: supabase/setup-cli@v3
         id: setup-cli

@@ -55,6 +55,18 @@ def _audit(conn, org_id: UUID, actor_id: UUID, action: str, target_type: str,
     )
 
 
+
+def _enqueue_email(conn, org_id: UUID, to_user_id: UUID | None, to_email: str,
+                   template: str, payload: dict[str, Any]) -> None:
+    """Insert an outbox event with an explicitly typed JSONB payload."""
+    conn.execute(
+        """INSERT INTO public.email_outbox
+           (org_id, to_user_id, to_email, template, payload)
+           VALUES (%s, %s, %s, %s, %s::jsonb)""",
+        (org_id, to_user_id, to_email, template,
+         json.dumps(payload, separators=(",", ":"), ensure_ascii=False)),
+    )
+
 def _membership(conn, user_id: UUID, org_id: UUID) -> str:
     row = conn.execute(
         """SELECT role FROM public.memberships
@@ -176,12 +188,9 @@ class TicketService:
             # the same transaction; the outbox worker sends asynchronously.
             email = conn.execute("SELECT app.email_for_user(%s) AS email", (user_id,)).fetchone()
             if email and email["email"]:
-                conn.execute(
-                    """INSERT INTO public.email_outbox
-                       (org_id, to_user_id, to_email, template, payload)
-                       VALUES (%s, %s, %s, 'ticket_created',
-                               jsonb_build_object('ticket_number', %s, 'ticket_id', %s))""",
-                    (org_id, user_id, email["email"], number, str(row["id"])),
+                _enqueue_email(
+                    conn, org_id, user_id, email["email"], "ticket_created",
+                    {"ticket_number": number, "ticket_id": str(row["id"])},
                 )
             _idempotency_finish(conn, org_id, user_id, idempotency_key, digest, result)
             return result
@@ -206,12 +215,13 @@ class TicketService:
                     """SELECT id, author_id, body, internal, created_at
                        FROM public.ticket_comments
                        WHERE org_id = %s AND ticket_id = %s
-                       ORDER BY created_at, id""",
+                       ORDER BY created_at DESC, id DESC LIMIT 101""",
                     (org_id, row["id"]),
                 ).fetchall()
                 _audit(conn, org_id, user_id, "ticket.read", "ticket", str(row["id"]), None)
                 result = _json(row)
-                result["comments"] = [_json(comment) for comment in comments]
+                result["comments_truncated"] = len(comments) > 100
+                result["comments"] = [_json(comment) for comment in reversed(comments[:100])]
         # Exit normally so the denied lookup audit is committed before the
         # non-disclosing 404 is returned to the caller.
         if denied:
@@ -237,7 +247,7 @@ class TicketService:
                        WHERE org_id = %s AND (%s::bigint IS NULL OR number < %s)
                          AND (%s = false OR requester_id = %s)
                        ORDER BY number DESC LIMIT %s""",
-                    (org_id, cursor, cursor, role == "requester", user_id, limit),
+                    (org_id, cursor, cursor, role == "requester", user_id, limit + 1),
                 ).fetchall()
             else:
                 rows = conn.execute(
@@ -245,7 +255,7 @@ class TicketService:
                        FROM public.tickets
                        WHERE org_id = %s AND (%s::bigint IS NULL OR number < %s)
                        ORDER BY number DESC LIMIT %s""",
-                    (org_id, cursor, cursor, limit),
+                    (org_id, cursor, cursor, limit + 1),
                 ).fetchall()
             return [_json(row) for row in rows]
 
@@ -261,6 +271,8 @@ class TicketService:
             raise ServiceError("validation_error", "expected_version must be a positive integer.")
         if status is None and priority is None and assignee_id is None:
             raise ServiceError("validation_error", "At least one ticket field must change.")
+        missing = False
+        result = None
         with self.pool.transaction(user_id, org_id) as conn:
             role = _membership(conn, user_id, org_id)
             row = conn.execute(
@@ -269,68 +281,70 @@ class TicketService:
             ).fetchone()
             if row is None:
                 _audit(conn, org_id, user_id, "ticket.update", "ticket", str(number), request_id, "denied")
-                raise ServiceError("not_found", "Ticket not found.", 404)
-            is_staff = role in {"agent", "admin", "owner"}
-            if not is_staff:
-                if row["requester_id"] != user_id or priority is not None or assignee_id is not None:
-                    raise ServiceError("forbidden", "You do not have permission to update this ticket.", 403)
-                allowed = (row["status"] == "open" and status == "closed") or (
-                    row["status"] == "resolved" and status == "in_progress"
-                    and row["resolved_at"] is not None
-                    and row["resolved_at"] >= datetime.now(timezone.utc) - timedelta(days=14)
-                )
-                if not allowed:
-                    raise ServiceError("invalid_transition", "Requesters may close an open ticket or reopen a resolved ticket within 14 days.", 409)
+                missing = True
             else:
-                transitions = {
-                    "open": {"in_progress", "closed"},
-                    "in_progress": {"open", "resolved"},
-                    "resolved": {"in_progress", "closed"},
-                    "closed": set(),
-                }
-                if status is not None and status != row["status"] and status not in transitions[row["status"]]:
-                    raise ServiceError("invalid_transition", "This ticket status transition is not allowed.", 409)
-                if assignee_id is not None:
-                    assignee = conn.execute(
-                        """SELECT role FROM public.memberships
-                           WHERE org_id = %s AND user_id = %s AND status = 'active'""",
-                        (org_id, assignee_id),
-                    ).fetchone()
-                    if assignee is None or assignee["role"] not in {"agent", "admin", "owner"}:
-                        raise ServiceError("invalid_assignee", "Assignee must be an active agent or administrator.", 422)
-            if row["version"] != expected_version:
-                raise ServiceError("version_conflict", "Ticket was changed by someone else. Refresh and retry.", 409)
-            next_status = status if status is not None else row["status"]
-            resolved_at = "now()" if next_status == "resolved" and row["status"] != "resolved" else "resolved_at"
-            closed_at = "now()" if next_status == "closed" and row["status"] != "closed" else "closed_at"
-            updated = conn.execute(
-                f"""UPDATE public.tickets SET
-                       status = %s, priority = %s,
-                       assignee_id = CASE WHEN %s THEN %s ELSE assignee_id END,
-                       version = version + 1, updated_at = now(),
-                       resolved_at = {resolved_at}, closed_at = {closed_at}
-                     WHERE org_id = %s AND number = %s AND version = %s
-                     RETURNING id, number, title, description, priority, status,
-                               version, requester_id, assignee_id, created_at, updated_at,
-                               resolved_at, closed_at""",
-                (next_status, priority or row["priority"], assignee_id is not None,
-                 assignee_id, org_id, number, expected_version),
-            ).fetchone()
-            if updated is None:
-                raise ServiceError("version_conflict", "Ticket was changed by someone else. Refresh and retry.", 409)
-            _audit(conn, org_id, user_id, "ticket.updated", "ticket", str(row["id"]), request_id)
-            if next_status != row["status"]:
-                recipient = updated["requester_id"]
-                email = conn.execute("SELECT app.email_for_user(%s) AS email", (recipient,)).fetchone()
-                if email and email["email"]:
-                    conn.execute(
-                        """INSERT INTO public.email_outbox
-                           (org_id, to_user_id, to_email, template, payload)
-                           VALUES (%s, %s, %s, 'ticket_updated',
-                                   jsonb_build_object('ticket_number', %s, 'status', %s))""",
-                        (org_id, recipient, email["email"], number, next_status),
+                is_staff = role in {"agent", "admin", "owner"}
+                if not is_staff:
+                    if row["requester_id"] != user_id or priority is not None or assignee_id is not None:
+                        raise ServiceError("forbidden", "You do not have permission to update this ticket.", 403)
+                    allowed = (row["status"] == "open" and status == "closed") or (
+                        row["status"] == "resolved" and status == "in_progress"
+                        and row["resolved_at"] is not None
+                        and row["resolved_at"] >= datetime.now(timezone.utc) - timedelta(days=14)
                     )
-            return _json(updated)
+                    if not allowed:
+                        raise ServiceError("invalid_transition", "Requesters may close an open ticket or reopen a resolved ticket within 14 days.", 409)
+                else:
+                    transitions = {
+                        "open": {"in_progress", "closed"},
+                        "in_progress": {"open", "resolved"},
+                        "resolved": {"in_progress", "closed"},
+                        "closed": set(),
+                    }
+                    if status is not None and status != row["status"] and status not in transitions[row["status"]]:
+                        raise ServiceError("invalid_transition", "This ticket status transition is not allowed.", 409)
+                    if assignee_id is not None:
+                        assignee = conn.execute(
+                            """SELECT role FROM public.memberships
+                               WHERE org_id = %s AND user_id = %s AND status = 'active'""",
+                            (org_id, assignee_id),
+                        ).fetchone()
+                        if assignee is None or assignee["role"] not in {"agent", "admin", "owner"}:
+                            raise ServiceError("invalid_assignee", "Assignee must be an active agent or administrator.", 422)
+                if row["version"] != expected_version:
+                    raise ServiceError("version_conflict", "Ticket was changed by someone else. Refresh and retry.", 409)
+                next_status = status if status is not None else row["status"]
+                resolved_at = "now()" if next_status == "resolved" and row["status"] != "resolved" else "resolved_at"
+                closed_at = "now()" if next_status == "closed" and row["status"] != "closed" else "closed_at"
+                updated = conn.execute(
+                    f"""UPDATE public.tickets SET
+                           status = %s, priority = %s,
+                           assignee_id = CASE WHEN %s THEN %s ELSE assignee_id END,
+                           version = version + 1, updated_at = now(),
+                           resolved_at = {resolved_at}, closed_at = {closed_at}
+                         WHERE org_id = %s AND number = %s AND version = %s
+                         RETURNING id, number, title, description, priority, status,
+                                   version, requester_id, assignee_id, created_at, updated_at,
+                                   resolved_at, closed_at""",
+                    (next_status, priority or row["priority"], assignee_id is not None,
+                     assignee_id, org_id, number, expected_version),
+                ).fetchone()
+                if updated is None:
+                    raise ServiceError("version_conflict", "Ticket was changed by someone else. Refresh and retry.", 409)
+                _audit(conn, org_id, user_id, "ticket.updated", "ticket", str(row["id"]), request_id)
+                if next_status != row["status"]:
+                    recipient = updated["requester_id"]
+                    email = conn.execute("SELECT app.email_for_user(%s) AS email", (recipient,)).fetchone()
+                    if email and email["email"]:
+                        _enqueue_email(
+                            conn, org_id, recipient, email["email"], "ticket_updated",
+                            {"ticket_number": number, "status": next_status},
+                        )
+                result = _json(updated)
+        if missing:
+            raise ServiceError("not_found", "Ticket not found.", 404)
+        return result
+
 
     def add_comment(self, user_id: UUID, org_id: UUID, number: int, *,
                     body: str, internal: bool = False, idempotency_key: str,
@@ -367,12 +381,9 @@ class TicketService:
                     "SELECT app.email_for_user(%s) AS email", (ticket["requester_id"],)
                 ).fetchone()
                 if email and email["email"]:
-                    conn.execute(
-                        """INSERT INTO public.email_outbox
-                           (org_id, to_user_id, to_email, template, payload)
-                           VALUES (%s, %s, %s, 'ticket_comment',
-                                   jsonb_build_object('ticket_number', %s, 'comment_id', %s))""",
-                        (org_id, ticket["requester_id"], email["email"], number, str(row["id"])),
+                    _enqueue_email(
+                        conn, org_id, ticket["requester_id"], email["email"], "ticket_comment",
+                        {"ticket_number": number, "comment_id": str(row["id"])},
                     )
             _idempotency_finish(conn, org_id, user_id, idempotency_key, digest, result)
             return result
@@ -487,12 +498,9 @@ class InvitationService:
             ).fetchone()
             result = _json(row)
             _audit(conn, org_id, user_id, "invitation.created", "invitation", str(row["id"]), request_id)
-            conn.execute(
-                """INSERT INTO public.email_outbox
-                   (org_id, to_user_id, to_email, template, payload)
-                   VALUES (%s, NULL, %s, 'invitation',
-                           jsonb_build_object('invitation_id', %s, 'token', %s, 'role', %s))""",
-                (org_id, email, str(row["id"]), raw_token, role),
+            _enqueue_email(
+                conn, org_id, None, email, "invitation",
+                {"invitation_id": str(row["id"]), "token": raw_token, "role": role},
             )
             _idempotency_finish(conn, org_id, user_id, idempotency_key, digest, result)
             return result
@@ -524,7 +532,10 @@ class OrganizationAdminService:
     def __init__(self, pool: TenantConnectionPool):
         self.pool = pool
 
-    def list_members(self, user_id: UUID, org_id: UUID) -> list[dict[str, Any]]:
+    def list_members(self, user_id: UUID, org_id: UUID, *, cursor: UUID | None = None,
+                    limit: int = 50) -> list[dict[str, Any]]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ServiceError("validation_error", "limit must be between 1 and 100.", 422)
         with self.pool.transaction(user_id, org_id) as conn:
             role = _membership(conn, user_id, org_id)
             _require_role(role, "admin")
@@ -532,11 +543,12 @@ class OrganizationAdminService:
                 """SELECT m.user_id, m.role, m.status, m.created_at, m.updated_at,
                           app.email_for_user(m.user_id) AS email
                    FROM public.memberships AS m
-                   WHERE m.org_id = %s
-                   ORDER BY m.created_at, m.user_id""",
-                (org_id,),
+                   WHERE m.org_id = %s AND (%s::uuid IS NULL OR m.user_id > %s)
+                   ORDER BY m.user_id LIMIT %s""",
+                (org_id, cursor, cursor, limit + 1),
             ).fetchall()
             return [_json(row) for row in rows]
+
 
     def update_member(self, user_id: UUID, org_id: UUID, member_id: UUID, *,
                       role: str | None = None, status: str | None = None,
@@ -552,32 +564,48 @@ class OrganizationAdminService:
             _require_role(actor_role, "admin")
             target = conn.execute(
                 """SELECT user_id, role, status FROM public.memberships
-                   WHERE org_id = %s AND user_id = %s FOR UPDATE""",
+                   WHERE org_id = %s AND user_id = %s""",
                 (org_id, member_id),
             ).fetchone()
             if target is None:
                 raise ServiceError("not_found", "Member not found.", 404)
-            if member_id == user_id and status == "suspended":
-                raise ServiceError("self_suspension_not_allowed", "Ask another organization administrator to suspend your membership.", 409)
             if target["role"] == "owner" and actor_role != "owner":
                 raise ServiceError("forbidden", "Only an owner can change an owner's membership.", 403)
+            target = conn.execute(
+                """SELECT user_id, role, status FROM public.memberships
+                   WHERE org_id = %s AND user_id = %s FOR UPDATE""",
+                (org_id, member_id),
+            ).fetchone()
+            if target is None:
+                current = conn.execute(
+                    "SELECT role FROM public.memberships WHERE org_id = %s AND user_id = %s",
+                    (org_id, member_id),
+                ).fetchone()
+                if current is not None and current["role"] == "owner" and actor_role != "owner":
+                    raise ServiceError("forbidden", "Only an owner can change an owner's membership.", 403)
+                raise ServiceError("not_found", "Member not found.", 404)
+            if member_id == user_id and status == "suspended":
+                raise ServiceError("self_suspension_not_allowed", "Ask another organization administrator to suspend your membership.", 409)
             if role == "owner" and actor_role != "owner":
                 raise ServiceError("forbidden", "Only an owner can grant ownership.", 403)
             try:
                 updated = conn.execute(
                     """UPDATE public.memberships
-                   SET role = COALESCE(%s, role), status = COALESCE(%s, status),
-                       updated_at = now()
-                   WHERE org_id = %s AND user_id = %s
-                   RETURNING user_id, role, status, created_at, updated_at""",
+                       SET role = COALESCE(%s, role), status = COALESCE(%s, status),
+                           updated_at = now()
+                       WHERE org_id = %s AND user_id = %s
+                       RETURNING user_id, role, status, created_at, updated_at""",
                     (role, status, org_id, member_id),
                 ).fetchone()
             except Exception as error:
                 if getattr(error, "sqlstate", None) == "23514":
                     raise ServiceError("last_owner", "An organization must retain an active owner.", 409) from error
                 raise
+            if updated is None:
+                raise ServiceError("forbidden", "Membership cannot be changed by this role.", 403)
             _audit(conn, org_id, user_id, "membership.updated", "membership", str(member_id), request_id)
             return _json(updated)
+
 
     def remove_member(self, user_id: UUID, org_id: UUID, member_id: UUID, *,
                       request_id: str | None = None) -> None:
@@ -585,26 +613,42 @@ class OrganizationAdminService:
             actor_role = _membership(conn, user_id, org_id)
             _require_role(actor_role, "admin")
             target = conn.execute(
-                "SELECT role FROM public.memberships WHERE org_id = %s AND user_id = %s FOR UPDATE",
+                "SELECT role FROM public.memberships WHERE org_id = %s AND user_id = %s",
                 (org_id, member_id),
             ).fetchone()
             if target is None:
                 raise ServiceError("not_found", "Member not found.", 404)
-            if member_id == user_id:
-                raise ServiceError("self_removal_not_allowed", "Transfer ownership or ask another administrator to remove your membership.", 409)
             if target["role"] == "owner" and actor_role != "owner":
                 raise ServiceError("forbidden", "Only an owner can remove an owner.", 403)
-            try:
-                conn.execute(
-                    """UPDATE public.memberships SET status = 'suspended', updated_at = now()
-                       WHERE org_id = %s AND user_id = %s""",
+            target = conn.execute(
+                "SELECT role FROM public.memberships WHERE org_id = %s AND user_id = %s FOR UPDATE",
+                (org_id, member_id),
+            ).fetchone()
+            if target is None:
+                current = conn.execute(
+                    "SELECT role FROM public.memberships WHERE org_id = %s AND user_id = %s",
                     (org_id, member_id),
-                )
+                ).fetchone()
+                if current is not None and current["role"] == "owner" and actor_role != "owner":
+                    raise ServiceError("forbidden", "Only an owner can remove an owner.", 403)
+                raise ServiceError("not_found", "Member not found.", 404)
+            if member_id == user_id:
+                raise ServiceError("self_removal_not_allowed", "Transfer ownership or ask another administrator to remove your membership.", 409)
+            try:
+                updated = conn.execute(
+                    """UPDATE public.memberships SET status = 'suspended', updated_at = now()
+                       WHERE org_id = %s AND user_id = %s
+                       RETURNING user_id""",
+                    (org_id, member_id),
+                ).fetchone()
+                if updated is None:
+                    raise ServiceError("forbidden", "Membership cannot be removed by this role.", 403)
             except Exception as error:
                 if getattr(error, "sqlstate", None) == "23514":
                     raise ServiceError("last_owner", "An organization must retain an active owner.", 409) from error
                 raise
             _audit(conn, org_id, user_id, "membership.removed", "membership", str(member_id), request_id)
+
 
     def transfer_owner(self, user_id: UUID, org_id: UUID, new_owner_id: UUID, *,
                        request_id: str | None = None) -> None:
@@ -633,16 +677,21 @@ class OrganizationAdminService:
             )
             _audit(conn, org_id, user_id, "organization.owner_transferred", "membership", str(new_owner_id), request_id)
 
-    def list_invitations(self, user_id: UUID, org_id: UUID) -> list[dict[str, Any]]:
+    def list_invitations(self, user_id: UUID, org_id: UUID, *, cursor: UUID | None = None,
+                         limit: int = 50) -> list[dict[str, Any]]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ServiceError("validation_error", "limit must be between 1 and 100.", 422)
         with self.pool.transaction(user_id, org_id) as conn:
             _require_role(_membership(conn, user_id, org_id), "admin")
             rows = conn.execute(
                 """SELECT id, email, role, expires_at, accepted_at, created_at
-                   FROM public.invitations WHERE org_id = %s
-                   ORDER BY created_at DESC LIMIT 100""",
-                (org_id,),
+                   FROM public.invitations
+                   WHERE org_id = %s AND (%s::uuid IS NULL OR id < %s)
+                   ORDER BY id DESC LIMIT %s""",
+                (org_id, cursor, cursor, limit + 1),
             ).fetchall()
             return [_json(row) for row in rows]
+
 
     def revoke_invitation(self, user_id: UUID, org_id: UUID, invitation_id: UUID, *,
                           request_id: str | None = None) -> None:
@@ -656,19 +705,24 @@ class OrganizationAdminService:
                 raise ServiceError("not_found", "Invitation not found.", 404)
             _audit(conn, org_id, user_id, "invitation.revoked", "invitation", str(invitation_id), request_id)
 
-    def list_audit(self, user_id: UUID, org_id: UUID, *, limit: int = 50) -> list[dict[str, Any]]:
+    def list_audit(self, user_id: UUID, org_id: UUID, *, cursor: int | None = None,
+                   limit: int = 50) -> list[dict[str, Any]]:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
-            raise ServiceError("validation_error", "limit must be between 1 and 100.")
+            raise ServiceError("validation_error", "limit must be between 1 and 100.", 422)
+        if cursor is not None and (isinstance(cursor, bool) or not isinstance(cursor, int) or cursor < 1):
+            raise ServiceError("validation_error", "cursor must be a positive audit event ID.", 422)
         with self.pool.transaction(user_id, org_id) as conn:
             _require_role(_membership(conn, user_id, org_id), "admin")
             rows = conn.execute(
                 """SELECT id, actor_id, action, target_type, target_id, outcome,
                           request_id, metadata, created_at
-                   FROM public.audit_events WHERE org_id = %s
-                   ORDER BY created_at DESC, id DESC LIMIT %s""",
-                (org_id, limit),
+                   FROM public.audit_events
+                   WHERE org_id = %s AND (%s::bigint IS NULL OR id < %s)
+                   ORDER BY id DESC LIMIT %s""",
+                (org_id, cursor, cursor, limit + 1),
             ).fetchall()
             return [_json(row) for row in rows]
+
 
     def usage(self, user_id: UUID, org_id: UUID, *, days: int = 30) -> list[dict[str, Any]]:
         if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 90:
@@ -713,9 +767,10 @@ class ConversationService:
             _idempotency_finish(conn, org_id, user_id, idempotency_key, digest, result)
             return result
 
-    def list(self, user_id: UUID, org_id: UUID, *, limit: int = 50) -> list[dict[str, Any]]:
+    def list(self, user_id: UUID, org_id: UUID, *, cursor: UUID | None = None,
+             limit: int = 50) -> list[dict[str, Any]]:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
-            raise ServiceError("validation_error", "limit must be between 1 and 100.")
+            raise ServiceError("validation_error", "limit must be between 1 and 100.", 422)
         with self.pool.transaction(user_id, org_id) as conn:
             role = _membership(conn, user_id, org_id)
             rows = conn.execute(
@@ -723,10 +778,12 @@ class ConversationService:
                    FROM public.conversations
                    WHERE org_id = %s AND deleted_at IS NULL
                      AND (%s = false OR user_id = %s)
-                   ORDER BY updated_at DESC, id DESC LIMIT %s""",
-                (org_id, role == "requester", user_id, limit),
+                     AND (%s::uuid IS NULL OR id < %s)
+                   ORDER BY id DESC LIMIT %s""",
+                (org_id, role == "requester", user_id, cursor, cursor, limit + 1),
             ).fetchall()
             return [_json(row) for row in rows]
+
 
     def get(self, user_id: UUID, org_id: UUID, conversation_id: UUID) -> dict[str, Any]:
         with self.pool.transaction(user_id, org_id) as conn:
@@ -743,11 +800,12 @@ class ConversationService:
                 """SELECT id, role, content, citations, created_at
                    FROM public.messages
                    WHERE org_id = %s AND conversation_id = %s
-                   ORDER BY created_at, id""",
+                   ORDER BY created_at DESC, id DESC LIMIT 101""",
                 (org_id, conversation_id),
             ).fetchall()
             result = _json(row)
-            result["messages"] = [_json(item) for item in messages]
+            result["messages_truncated"] = len(messages) > 100
+            result["messages"] = [_json(item) for item in reversed(messages[:100])]
             return result
 
     def add_user_message(self, user_id: UUID, org_id: UUID, conversation_id: UUID, *,
