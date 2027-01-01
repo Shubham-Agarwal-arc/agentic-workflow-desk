@@ -260,3 +260,188 @@ async def run_bounded_agent(
                 ToolMessage(content=str(result), tool_call_id=call_id)
             )
     raise ToolRoundLimitError("The agent did not produce a final response.")
+
+
+class M4ConversationStore:
+    """Persist assistant messages through the tenant-scoped app_api pool."""
+
+    def __init__(self, pool: Any):
+        self.pool = pool
+
+    def add_assistant_message(
+        self,
+        user_id: Any,
+        org_id: Any,
+        conversation_id: Any,
+        *,
+        content: str,
+        citations: Sequence[dict[str, Any]],
+        idempotency_key: str,
+        request_id: str | None = None,
+    ) -> dict[str, Any]:
+        from src.m3_services import (
+            ServiceError, _audit, _idempotency_begin, _idempotency_finish,
+            _json, _membership,
+        )
+        import hashlib
+        import json
+
+        answer = content.strip() if isinstance(content, str) else ""
+        if not 1 <= len(answer) <= 12000:
+            raise ServiceError("validation_error", "Assistant response is empty or too long.", 422)
+        if not isinstance(citations, (list, tuple)) or len(citations) > 10:
+            raise ServiceError("validation_error", "Invalid citation list.", 422)
+        safe_citations = []
+        for citation in citations:
+            if not isinstance(citation, dict):
+                raise ServiceError("validation_error", "Invalid citation entry.", 422)
+            source_id = citation.get("id")
+            title = citation.get("title", "")
+            if not isinstance(source_id, str) or not 1 <= len(source_id) <= 160:
+                raise ServiceError("validation_error", "Invalid citation identifier.", 422)
+            if not isinstance(title, str) or len(title) > 200:
+                raise ServiceError("validation_error", "Invalid citation title.", 422)
+            safe_citations.append({"id": source_id, "title": title})
+        if not isinstance(idempotency_key, str) or not idempotency_key.strip():
+            raise ServiceError("idempotency_required", "An idempotency key is required.", 400)
+        assistant_key = "m4a_" + hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()
+        request = {
+            "conversation_id": str(conversation_id),
+            "content": answer,
+            "citations": safe_citations,
+        }
+        with self.pool.transaction(user_id, org_id) as conn:
+            _membership(conn, user_id, org_id)
+            digest, replay = _idempotency_begin(
+                conn, org_id, user_id, assistant_key, request
+            )
+            if replay is not None:
+                return replay
+            conversation = conn.execute(
+                """SELECT id FROM public.conversations
+                   WHERE org_id = %s AND id = %s AND user_id = %s
+                     AND deleted_at IS NULL FOR UPDATE""",
+                (org_id, conversation_id, user_id),
+            ).fetchone()
+            if conversation is None:
+                raise ServiceError("not_found", "Conversation not found.", 404)
+            row = conn.execute(
+                """INSERT INTO public.messages
+                   (org_id, conversation_id, user_id, role, content, citations)
+                   VALUES (%s, %s, %s, 'assistant', %s, %s::jsonb)
+                   RETURNING id, role, content, citations, created_at""",
+                (org_id, conversation_id, user_id, answer,
+                 json.dumps(safe_citations, separators=(",", ":"), ensure_ascii=False)),
+            ).fetchone()
+            conn.execute(
+                "UPDATE public.conversations SET updated_at = now() WHERE org_id = %s AND id = %s",
+                (org_id, conversation_id),
+            )
+            result = _json(row)
+            _audit(
+                conn, org_id, user_id, "conversation.assistant_message.created",
+                "conversation", str(conversation_id), request_id,
+            )
+            _idempotency_finish(
+                conn, org_id, user_id, assistant_key, digest, result
+            )
+            return result
+
+
+async def answer_conversation(
+    *,
+    user_id: Any,
+    org_id: Any,
+    conversation_id: Any,
+    content: str,
+    idempotency_key: str,
+    conversation_service: Any,
+    conversation_store: M4ConversationStore,
+    ticket_service: Any,
+    model: Any,
+    budget: Any,
+    retrieve_for_org: Any,
+    daily_budget: int,
+    request_id: str | None = None,
+) -> dict[str, Any]:
+    """Run one persisted, tenant-scoped conversational turn."""
+    import os
+    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+
+    if os.getenv("CHAT_ENABLED", "true").strip().lower() not in {"1", "true", "yes", "on"}:
+        from src.m3_services import ServiceError
+        raise ServiceError("chat_disabled", "Chat is temporarily disabled.", 503)
+    if not isinstance(content, str) or not 1 <= len(content.strip()) <= 4000:
+        from src.m3_services import ServiceError
+        raise ServiceError("validation_error", "Message must be 1 to 4000 characters.", 422)
+
+    await asyncio.to_thread(
+        conversation_service.add_user_message,
+        user_id, org_id, conversation_id,
+        content=content.strip(), idempotency_key=idempotency_key,
+        request_id=request_id,
+    )
+    record = await asyncio.to_thread(
+        conversation_service.get, user_id, org_id, conversation_id
+    )
+    history = bounded_history(record.get("messages", []), max_turns=10, max_chars=10000)
+
+    # Retrieval must be supplied as an organization-scoped adapter. The
+    # legacy global Chroma helper is intentionally not used here.
+    documents = await asyncio.to_thread(
+        retrieve_for_org, org_id, content.strip(), k=5
+    )
+    passages: list[str] = []
+    citations: list[dict[str, str]] = []
+    for index, document in enumerate(list(documents or [])[:5], start=1):
+        metadata = getattr(document, "metadata", {}) or {}
+        source_id = metadata.get("chunk_id") or metadata.get("id") or metadata.get("source")
+        if not isinstance(source_id, str) or not source_id.strip():
+            continue
+        title = metadata.get("title") or metadata.get("source") or f"Source {index}"
+        if not isinstance(title, str):
+            title = f"Source {index}"
+        passage = str(getattr(document, "page_content", ""))[:2000]
+        if not passage:
+            continue
+        citations.append({"id": source_id[:160], "title": title[:200]})
+        passages.append(f"[{source_id[:160]}] {passage}")
+    context = "\n\n---\n\n".join(passages)[:10000]
+    system = SystemMessage(content=build_system_prompt(context, [c["id"] for c in citations]))
+    model_messages: list[Any] = [system]
+    for item in history:
+        if item["role"] == "user":
+            model_messages.append(HumanMessage(content=item["content"]))
+        else:
+            model_messages.append(AIMessage(content=item["content"]))
+
+    tools = build_in_process_read_tools(
+        ticket_service, user_id=user_id, org_id=org_id
+    )
+    try:
+        reserved_tokens = int(os.getenv("M4_TOKEN_RESERVATION", "4096"))
+        timeout_seconds = float(os.getenv("MODEL_TIMEOUT_SECONDS", "60"))
+    except ValueError as error:
+        raise RuntimeError("M4 token and timeout configuration must be numeric") from error
+    response, _ = await run_bounded_agent(
+        model, model_messages, tools, budget,
+        user_id=user_id, org_id=org_id, daily_budget=daily_budget,
+        reserved_tokens=reserved_tokens, timeout_seconds=timeout_seconds,
+        max_tool_rounds=3,
+    )
+    answer = response.content if isinstance(response.content, str) else str(response.content)
+    saved = await asyncio.to_thread(
+        conversation_store.add_assistant_message,
+        user_id, org_id, conversation_id,
+        content=answer,
+        citations=citations,
+        idempotency_key=idempotency_key,
+        request_id=request_id,
+    )
+    return {
+        "conversation_id": str(conversation_id),
+        "user_message_id": str(record["messages"][-1]["id"]) if record.get("messages") else None,
+        "assistant_message": saved,
+        "answer": answer,
+        "citations": citations,
+    }
