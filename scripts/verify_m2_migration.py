@@ -123,9 +123,16 @@ def assert_m2_schema() -> None:
                 ).fetchone()["allowed"]
                 if allowed:
                     raise AssertionError(f"app_api unexpectedly has {privilege} on quota_counters")
+            for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+                if not conn.execute(
+                    "SELECT has_table_privilege('app_api', 'public.user_idempotency_keys', %s) AS allowed",
+                    (privilege,),
+                ).fetchone()["allowed"]:
+                    raise AssertionError(f"app_api lacks {privilege} on user_idempotency_keys")
             for function_name in (
                 "app.next_ticket_number()", "app.email_for_user(uuid)",
                 "app.list_my_memberships()", "app.consume_quota(text,uuid,integer,integer)",
+                "app.create_organization(text,text)", "app.accept_invitation(text)",
             ):
                 if not conn.execute(
                     "SELECT has_function_privilege('app_api', %s, 'EXECUTE') AS allowed",
