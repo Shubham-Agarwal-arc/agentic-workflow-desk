@@ -244,8 +244,11 @@ async def lifespan(_: Starlette):
 
 
 from src.m3_api import (
+    accept_invitation as m3_accept_invitation,
     create_comment as m3_create_comment,
+    create_invitation as m3_create_invitation,
     create_ticket as m3_create_ticket,
+    create_workspace as m3_create_workspace,
     get_ticket as m3_get_ticket,
     list_tickets as m3_list_tickets,
     me as m3_me,
@@ -258,6 +261,9 @@ app = Starlette(
         Route("/readyz", readiness, methods=["GET"]),
         Route("/api/chat", chat, methods=["POST"]),
         Route("/v1/me", m3_me, methods=["GET"]),
+        Route("/v1/orgs", m3_create_workspace, methods=["POST"]),
+        Route("/v1/invitations/accept", m3_accept_invitation, methods=["POST"]),
+        Route("/v1/orgs/{org_id:uuid}/invitations", m3_create_invitation, methods=["POST"]),
         Route("/v1/orgs/{org_id:uuid}/tickets", m3_list_tickets, methods=["GET"]),
         Route("/v1/orgs/{org_id:uuid}/tickets", m3_create_ticket, methods=["POST"]),
         Route("/v1/orgs/{org_id:uuid}/tickets/{number:int}", m3_get_ticket, methods=["GET"]),
