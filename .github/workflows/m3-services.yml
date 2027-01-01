@@ -73,3 +73,5 @@ jobs:
 # Rerun after service transaction, audit, and verifier hardening.
 
 # Acceptance rerun includes workspace and invitation service coverage.
+
+# Final acceptance rerun: eight migrations, admin/conversation APIs, and global token budget.
