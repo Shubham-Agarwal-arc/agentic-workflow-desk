@@ -145,7 +145,7 @@ def test_m4_pending_ticket_actions_are_tenant_scoped_atomic_and_single_use():
         )
         with psycopg.connect(admin_url) as admin:
             admin.execute(
-                "UPDATE public.pending_actions SET expires_at = now() - interval '1 second' WHERE id = %s",
+                "UPDATE public.pending_actions SET created_at = now() - interval '2 minutes', expires_at = now() - interval '1 second' WHERE id = %s",
                 (uuid.UUID(expired["id"]),),
             )
         with pytest.raises(ServiceError) as expired_error:
