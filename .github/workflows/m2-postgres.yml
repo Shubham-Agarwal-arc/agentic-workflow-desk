@@ -83,7 +83,7 @@ jobs:
 
       - name: Replay only the prior bootstrap and M1 migrations
         run: |
-          supabase db reset --last 1
+          supabase db reset --version 20270101000100
           supabase migration list
 
       - name: Prove legacy tables are empty before replacement
