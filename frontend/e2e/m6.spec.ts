@@ -39,7 +39,18 @@ async function bootstrap(page:Page,role:"requester"|"agent"|"admin"|"owner"="req
     if(path.endsWith("/owner/transfer"))return json({status:"transferred"});
     return json({error:{code:"not_found",message:"not found"}},404);
   });
+  const apiRequests:string[]=[];
+  const browserErrors:string[]=[];
+  page.on("request",request=>{if(request.url().includes("/v1/"))apiRequests.push(request.method()+" "+new URL(request.url()).pathname);});
+  page.on("console",message=>{if(message.type()==="error")browserErrors.push(message.text());});
+  page.on("pageerror",error=>browserErrors.push(error.message));
   await page.goto("/");
+  await page.waitForTimeout(1200);
+  const rendered=await page.locator("body").innerText();
+  if(!rendered.includes("How can I help today?")){
+    const state=await page.evaluate(()=>({storageKeys:Object.keys(localStorage),sessionPresent:Boolean(localStorage.getItem("sb-example-auth-token"))}));
+    throw new Error("M6 bootstrap did not reach the signed-in workspace. Rendered state: "+rendered.slice(0,1200)+"; storage: "+JSON.stringify(state)+"; API requests: "+JSON.stringify(apiRequests)+"; browser errors: "+JSON.stringify(browserErrors));
+  }
   await expect(page.getByRole("heading",{name:"How can I help today?"})).toBeVisible();
 }
 test("W1 restores a requester session and renders the workspace shell",async({page})=>{await bootstrap(page);await expect(page.getByText("E2E WORKSPACE / ASSISTANT")).toBeVisible();await expect(page.getByText(/AI responses can be imperfect/)).toBeVisible();});
