@@ -14,7 +14,7 @@
 ## Safety and operational assumptions
 
 - Account deletion uses a seven-day cancellation window as a conservative product default; the specification explicitly defines seven days for organization deletion but does not set an account-deletion grace period. Confirm this policy during legal/privacy review.
-- Account deletion is refused while the user is an active owner of any organization. The user must transfer ownership or schedule organization deletion first. The worker repeats the owner check immediately before calling Auth Admin.
+- Account deletion anonymizes historical ticket requester references to NULL (tickets remain available to agents) and cascades the user's memberships, conversations and profile. Account deletion is refused while the user is an active owner of any organization. The user must transfer ownership or schedule organization deletion first. The worker repeats the owner check immediately before calling Auth Admin.
 - Organization deletion first sets `organizations.deleted_at`, stopping normal workspace access, then the worker hard-deletes the organization after the grace period. Cascades remove tenant records. The lifecycle request itself intentionally has no foreign key to the organization so completion evidence survives.
 - The export endpoint is synchronous and bounded to 100,000 rows. Larger organizations receive HTTP 413 and require a managed export; asynchronous object-storage exports remain a follow-up before claiming unrestricted export support.
 - Retention purge uses `conversations.updated_at` (90 days) and `audit_events.created_at` (one year). Closed tickets are retained until organization deletion, per the product specification.
