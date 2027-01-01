@@ -7,6 +7,7 @@ on:
       - "src/m5_knowledge.py"
       - "src/m5_api.py"
       - "src/m4_api.py"
+      - "src/m3_api.py"
       - "src/ingest.py"
       - "src/web_app.py"
       - "tests/test_m5_knowledge.py"
