@@ -100,7 +100,7 @@ def test_m5_tenant_lifecycle_versions_citations_and_hybrid_retrieval():
         )
         assert replayed["id"] == created_a["id"]
         service.publish(admin_a, org_a, doc_id(created_a), 1)
-        with pytest.raises(Exception):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
             with pool.transaction(admin_a, org_a) as conn:
                 conn.execute(
                     """UPDATE public.kb_document_versions SET title = 'tampered'
