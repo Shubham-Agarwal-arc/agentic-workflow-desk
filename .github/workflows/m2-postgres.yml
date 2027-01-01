@@ -56,6 +56,13 @@ jobs:
         run: |
           supabase start -x gotrue,imgproxy,realtime,storage-api,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 
+      - name: Isolate M3 migrations so M2 preflight sees the legacy schema
+        run: |
+          mkdir -p /tmp/awd-m3
+          mv supabase/migrations/20270101000300_m3_service_primitives.sql /tmp/awd-m3/
+          mv supabase/migrations/20270101000400_m3_user_idempotency.sql /tmp/awd-m3/
+          mv supabase/migrations/20270101000500_m3_revoke_browser_idempotency_grants.sql /tmp/awd-m3/
+
       - name: Replay only the prior bootstrap and M1 migrations
         run: |
           supabase db reset --last 1
@@ -79,7 +86,7 @@ jobs:
       - name: Test tenant isolation and security using the real app_api login role
         env:
           AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: pytest -q tests/test_m2_postgres_security.py -m m2_security
+        run: pytest -q tests/test_m2_postgres_security.py -m "m2_security and not m3_services"
 
       - name: Stop local Supabase stack
         if: always() && steps.setup-cli.outcome == 'success'
