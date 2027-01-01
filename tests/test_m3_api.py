@@ -4,7 +4,10 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from src.m3_api import (\n    CommentCreate, InvitationAccept, InvitationCreate, TicketCreate, TicketPatch,\n    WorkspaceCreate, _error,\n)
+from src.m3_api import (
+    CommentCreate, InvitationAccept, InvitationCreate, TicketCreate, TicketPatch,
+    WorkspaceCreate, _error,
+)
 from src.m3_services import ServiceError, _canonical_hash, _require_role
 
 
