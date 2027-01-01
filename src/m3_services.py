@@ -648,13 +648,11 @@ class OrganizationAdminService:
                           request_id: str | None = None) -> None:
         with self.pool.transaction(user_id, org_id) as conn:
             _require_role(_membership(conn, user_id, org_id), "admin")
-            row = conn.execute(
-                """DELETE FROM public.invitations
-                   WHERE org_id = %s AND id = %s AND accepted_at IS NULL
-                   RETURNING id""",
-                (org_id, invitation_id),
-            ).fetchone()
-            if row is None:
+            revoked = conn.execute(
+                "SELECT app.revoke_invitation(%s) AS revoked",
+                (invitation_id,),
+            ).fetchone()["revoked"]
+            if not revoked:
                 raise ServiceError("not_found", "Invitation not found.", 404)
             _audit(conn, org_id, user_id, "invitation.revoked", "invitation", str(invitation_id), request_id)
 
