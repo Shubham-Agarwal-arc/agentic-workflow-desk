@@ -52,9 +52,16 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Cache npm package downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-node-${{ hashFiles('frontend/package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-
       - name: Install frontend dependencies (M0)
         working-directory: frontend
-        run: npm install --no-audit --no-fund
+        run: npm install --no-audit --no-fund --prefer-offline
 
       - name: Frontend lint and type-check (M0)
         working-directory: frontend
