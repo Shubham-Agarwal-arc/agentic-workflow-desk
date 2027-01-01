@@ -113,6 +113,23 @@ class TicketService:
     def __init__(self, pool: TenantConnectionPool):
         self.pool = pool
 
+    def consume_chat_quota(self, user_id: UUID, org_id: UUID) -> None:
+        """Atomically reserve the configured persistent chat request buckets."""
+        with self.pool.transaction(user_id, org_id) as conn:
+            _membership(conn, user_id, org_id)
+            conn.execute(
+                "SELECT app.consume_quota('user_minute', %s, 10, 60)",
+                (user_id,),
+            )
+            conn.execute(
+                "SELECT app.consume_quota('user_day', %s, 100, 86400)",
+                (user_id,),
+            )
+            conn.execute(
+                "SELECT app.consume_quota('org_day', %s, 1000, 86400)",
+                (org_id,),
+            )
+
     def create(self, user_id: UUID, org_id: UUID, *, title: str, description: str,
                priority: str = "medium", idempotency_key: str,
                request_id: str | None = None) -> dict[str, Any]:
