@@ -20,13 +20,14 @@ def run_worker()->dict[str,int]:
     from psycopg.rows import dict_row
     database_url=os.getenv("M7_WORKER_DATABASE_URL","").strip()
     if not database_url: raise RuntimeError("M7_WORKER_DATABASE_URL must be configured")
-    result={"conversations_deleted":0,"audit_events_deleted":0,"organizations_deleted":0,
+    result={"conversations_deleted":0,"audit_events_deleted":0,"email_outbox_deleted":0,"organizations_deleted":0,
       "accounts_deleted":0,"accounts_failed":0,"accounts_skipped":0,
       "emails_sent":0,"emails_failed":0,"emails_skipped":0}
     with psycopg.connect(database_url,row_factory=dict_row) as conn:
         purged=conn.execute("SELECT * FROM app_worker.purge_expired_data()").fetchone()
         result["conversations_deleted"]=purged["conversations_deleted"]
         result["audit_events_deleted"]=purged["audit_events_deleted"]
+        result["email_outbox_deleted"]=purged["email_outbox_deleted"]
         result["organizations_deleted"]=conn.execute("SELECT app_worker.delete_due_organizations() AS count").fetchone()["count"]
     base=os.getenv("SUPABASE_URL","").strip()
     key=os.getenv("SUPABASE_SERVICE_ROLE_KEY","").strip()
@@ -46,6 +47,8 @@ def run_worker()->dict[str,int]:
                     result["accounts_failed"]+=1
                     continue
                 conn.execute("UPDATE public.data_lifecycle_requests SET status='processing',last_error_code=NULL,updated_at=now() WHERE id=%s",(row["id"],))
+                # Remove queued/sent notifications before Auth cascades membership references.
+                conn.execute("DELETE FROM public.email_outbox WHERE to_user_id=%s",(row["target_user_id"],))
                 try: _delete_auth_user(base,key,str(row["target_user_id"]))
                 except RuntimeError as error:
                     conn.execute("""UPDATE public.data_lifecycle_requests SET status='failed',

@@ -51,6 +51,10 @@ def test_m7_export_authorization_delayed_deletion_and_worker_purge():
               (org_id,number,requester_id,title,description)
               VALUES (%s,701,%s,'M7 retained ticket','Requester deletion must preserve this ticket.')""",
               (org_id,requester_id))
+            admin.execute("""INSERT INTO public.email_outbox
+              (org_id,to_user_id,to_email,template,payload)
+              VALUES (%s,%s,%s,'ticket_created','{"ticket_number":701}'::jsonb)""",
+              (org_id,requester_id,f"m7-requester-{suffix}@example.test"))
             admin.execute("""INSERT INTO public.invitations
               (org_id,email,role,token_hash,expires_at)
               VALUES (%s,'new@example.test','requester',%s,now()+interval '7 days')""",
@@ -86,6 +90,9 @@ def test_m7_export_authorization_delayed_deletion_and_worker_purge():
             purged=worker.execute("SELECT * FROM app_worker.purge_expired_data()").fetchone()
             assert purged["conversations_deleted"]>=0
             assert purged["audit_events_deleted"]>=0
+            assert purged["email_outbox_deleted"]>=0
+            removed_email=worker.execute("DELETE FROM public.email_outbox WHERE to_user_id=%s RETURNING id",(requester_id,)).fetchone()
+            assert removed_email is not None
             due=service.request_organization_deletion(worker_owner_id,worker_org_id,
                                                        confirmation_name="M7 Worker")
             worker.execute("""UPDATE public.data_lifecycle_requests

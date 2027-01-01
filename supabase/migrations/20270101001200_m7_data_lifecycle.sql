@@ -98,10 +98,12 @@ CREATE POLICY email_outbox_worker_read ON public.email_outbox
   FOR SELECT TO app_worker USING (true);
 CREATE POLICY email_outbox_worker_update ON public.email_outbox
   FOR UPDATE TO app_worker USING (true) WITH CHECK (true);
-GRANT SELECT, UPDATE ON public.email_outbox TO app_worker;
+CREATE POLICY email_outbox_worker_delete ON public.email_outbox
+  FOR DELETE TO app_worker USING (true);
+GRANT SELECT, UPDATE, DELETE ON public.email_outbox TO app_worker;
 
 CREATE OR REPLACE FUNCTION app_worker.purge_expired_data()
-RETURNS TABLE (conversations_deleted bigint, audit_events_deleted bigint)
+RETURNS TABLE (conversations_deleted bigint, audit_events_deleted bigint, email_outbox_deleted bigint)
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = ''
 AS $m7$
@@ -112,6 +114,10 @@ BEGIN
   DELETE FROM public.audit_events
    WHERE created_at < pg_catalog.now() - interval '1 year';
   GET DIAGNOSTICS audit_events_deleted = ROW_COUNT;
+  DELETE FROM public.email_outbox
+   WHERE sent_at < pg_catalog.now() - interval '30 days'
+      OR failed_at < pg_catalog.now() - interval '30 days';
+  GET DIAGNOSTICS email_outbox_deleted = ROW_COUNT;
   RETURN NEXT;
 END
 $m7$;

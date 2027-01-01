@@ -31,9 +31,9 @@
 ## Email delivery, metrics and health probes
 
 - The email worker uses a Resend-compatible JSON API (default endpoint `https://api.resend.com/emails`) and the transactional `email_outbox`. It supports invitation, ticket-created, ticket-updated and ticket-comment templates. Unknown templates and provider failures are recorded as safe error codes; message bodies and invitation tokens are never logged.
-- The worker claims at most 50 due messages using `FOR UPDATE SKIP LOCKED`, retries with bounded exponential backoff, and dead-letters after ten failures. Configure `EMAIL_API_KEY`, `EMAIL_FROM`, optional `EMAIL_API_URL`, and `FRONTEND_BASE_URL` in the scheduler secret store.
+- The worker claims at most 50 due messages using `FOR UPDATE SKIP LOCKED`, retries with bounded exponential backoff, and dead-letters after ten failures. Before an account is deleted, all queued/sent outbox rows addressed to that user are removed; sent or dead-lettered outbox rows older than 30 days are purged. Configure `EMAIL_API_KEY`, `EMAIL_FROM`, optional `EMAIL_API_URL`, and `FRONTEND_BASE_URL` in the scheduler secret store.
 - HTTP responses include restrictive security headers. `/internal/metrics` exposes low-cardinality Prometheus request counters and duration totals only when `M7_METRICS_TOKEN` is configured and supplied as a bearer token.
 - `/readyz` caches its model and tenant-database probes for 60 seconds; it uses the versioned `app_api` pool rather than the legacy local database adapter. Readiness logs expose only a failure category, not credentials or raw provider responses.
-- External alert routing (sustained 5xx rate, readiness failures, queue age and dead-letter count) must be configured by the operator using the metrics endpoint. This commit does not create or configure an external monitoring account.
+- External alert routing for sustained 5xx rates and readiness failures can use the metrics endpoint. Queue age and dead-letter counts must be monitored from the worker's structured JSON run summary/logs. This commit does not create or configure an external monitoring account.
 
 - Invitation emails link to the frontend `/invitations/accept` page. Recipients can request a Supabase magic link that redirects back to the invitation URL; once signed in, the page submits the token to the authenticated acceptance endpoint.

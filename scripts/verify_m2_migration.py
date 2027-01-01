@@ -231,7 +231,7 @@ def assert_m2_schema() -> None:
                                "rolcanlogin": True, "rolinherit": False}:
                 raise AssertionError(f"Unexpected app_worker role flags: {worker_role!r}")
             for table in ("data_lifecycle_requests", "email_outbox"):
-                for privilege in ("SELECT", "UPDATE"):
+                for privilege in ("SELECT", "UPDATE", "DELETE"):
                     if not conn.execute(
                         "SELECT has_table_privilege('app_worker', %s, %s) AS allowed",
                         (f"public.{table}", privilege),
@@ -286,7 +286,7 @@ def assert_m2_schema() -> None:
                         raise AssertionError(f"{role_name} can execute privileged M7 function {function_name}")
             for table, policies in (
                 ("data_lifecycle_requests", ("data_lifecycle_worker_read", "data_lifecycle_worker_update")),
-                ("email_outbox", ("email_outbox_worker_read", "email_outbox_worker_update")),
+                ("email_outbox", ("email_outbox_worker_read", "email_outbox_worker_update", "email_outbox_worker_delete")),
             ):
                 for policy in policies:
                     exists = conn.execute(

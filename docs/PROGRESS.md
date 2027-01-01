@@ -519,3 +519,5 @@ For each task performed, append:
 - Added a Resend-compatible email outbox worker for invitation and ticket notification templates, with bounded retries and dead-letter marking after ten failures. Raw outbox payloads remain excluded from organization exports.
 - Added restrictive HTTP security headers, token-protected low-cardinality Prometheus request metrics, and a 60-second cached readiness probe against the versioned tenant database pool and model provider.
 - Added unit tests for email template escaping and metrics authentication/security headers. External monitoring/alert routing, production scheduler secrets, provider credentials, and backup-retention/restore policy remain operator tasks.
+
+- Hardened account deletion to remove the user's queued/sent notification outbox rows before deleting the Auth identity, and added a 30-day purge for sent/dead-lettered outbox records.
