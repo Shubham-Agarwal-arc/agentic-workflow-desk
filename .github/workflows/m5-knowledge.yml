@@ -9,6 +9,7 @@ on:
       - "src/m4_api.py"
       - "src/m3_api.py"
       - "src/ingest.py"
+      - "Dockerfile"
       - "requirements.m5-onnx.txt"
       - "src/web_app.py"
       - "tests/test_m5_knowledge.py"
