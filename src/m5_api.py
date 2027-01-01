@@ -33,8 +33,8 @@ class KnowledgeVersionAction(BaseModel):
 @lru_cache(maxsize=1)
 def knowledge() -> KnowledgeBaseService:
     from src import m3_api
-    from src.ingest import get_embeddings
-    return KnowledgeBaseService(m3_api._pool(), get_embeddings())
+    from src.ingest import get_onnx_embeddings
+    return KnowledgeBaseService(m3_api._pool(), get_onnx_embeddings())
 
 
 def close_knowledge() -> None:
