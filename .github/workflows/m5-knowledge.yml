@@ -25,6 +25,11 @@ on:
 permissions:
   contents: read
 
+# Keep only the newest M5 acceptance run for this branch.
+concurrency:
+  group: m5-knowledge-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   unit:
     name: M5 validation, chunking and embedding tests
