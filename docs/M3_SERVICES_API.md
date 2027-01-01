@@ -19,7 +19,10 @@
   - current-user membership listing for GET /v1/me;
   - atomic persistent quota counters for per-user minute/day, organization day, per-user ticket/day and per-organization invitation/day buckets;
   - RLS on the quota table and no direct table grants to app_api;
-  - requester RLS allowance for resolved-ticket reopen, with the 14-day check kept in the service;\n  - user-scoped idempotency storage for pre-membership workspace and invitation acceptance flows;\n  - serialized three-workspace owner quota;\n  - explicit browser-role privilege revocation on the new idempotency table.
+  - requester RLS allowance for resolved-ticket reopen, with the 14-day check kept in the service;
+  - user-scoped idempotency storage for pre-membership workspace and invitation acceptance flows;
+  - serialized three-workspace owner quota;
+  - explicit browser-role privilege revocation on the new idempotency table.
 - Added transactional audit events for ticket create/update/comment and not-found ticket lookups.
 - Added transactional outbox entries for ticket creation, status changes and public agent comments. Email delivery itself remains a later worker milestone.
 - Added strict Pydantic request models and generic request-ID error envelopes for the routes currently mounted.
