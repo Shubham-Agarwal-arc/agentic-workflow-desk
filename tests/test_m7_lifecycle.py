@@ -85,7 +85,7 @@ def test_m7_export_authorization_delayed_deletion_and_worker_purge():
             due=service.request_organization_deletion(worker_owner_id,worker_org_id,
                                                        confirmation_name="M7 Worker")
             worker.execute("""UPDATE public.data_lifecycle_requests
-              SET scheduled_for=now()-interval '1 minute' WHERE id=%s""",(uuid.UUID(due["id"]),))
+              SET scheduled_for=now()-interval '1 minute', created_at=now()-interval '2 minutes' WHERE id=%s""",(uuid.UUID(due["id"]),))
             assert worker.execute("SELECT app_worker.delete_due_organizations() AS count").fetchone()["count"]==1
         with psycopg.connect(admin_url,row_factory=dict_row) as admin:
             assert admin.execute("SELECT 1 FROM public.organizations WHERE id=%s",
