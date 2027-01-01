@@ -601,7 +601,7 @@ def test_pending_action_service_lists_only_unexpired_unconsumed_actions():
     )
     assert actions[0]["id"] == "action-1"
     assert "app.list_open_pending_ticket_actions" in captured["sql"]
-    assert captured["params"] == ("verified-org", "verified-user", "conversation-1")
+    assert captured["params"] == ("conversation-1",)
 
 
 def test_m4_versioned_message_and_confirmation_routes_are_mounted():
