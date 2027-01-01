@@ -305,14 +305,22 @@ class KnowledgeBaseService:
         with self.pool.transaction(user_id, org_id) as conn:
             role = _membership(conn, user_id, org_id)
             _require_role(role, "admin")
+            document = conn.execute(
+                "SELECT id FROM public.kb_documents WHERE org_id = %s AND id = %s FOR UPDATE",
+                (org_id, document_id),
+            ).fetchone()
+            if document is None:
+                raise ServiceError("not_found", "Knowledge document not found.", 404)
             row = conn.execute(
-                """SELECT title FROM public.kb_document_versions
+                """SELECT title, status FROM public.kb_document_versions
                    WHERE org_id = %s AND document_id = %s AND version = %s
                    FOR UPDATE""",
                 (org_id, document_id, version),
             ).fetchone()
             if row is None:
                 raise ServiceError("not_found", "Knowledge document version not found.", 404)
+            if row["status"] != "draft":
+                raise ServiceError("version_not_draft", "Only a draft version can be published.", 409)
             has_chunks = conn.execute(
                 """SELECT 1 FROM public.kb_chunks
                    WHERE org_id = %s AND document_id = %s AND version = %s LIMIT 1""",
