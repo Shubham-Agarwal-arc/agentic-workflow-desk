@@ -85,3 +85,4 @@ jobs:
 
 # Acceptance rerun: pagination validation and historical migration isolation fixes.
 # Acceptance rerun: scoped staff assignee validation and corrected quota/cross-tenant fixtures.
+# Acceptance rerun: foreign-tenant fixture now preserves the single-owner invariant.
