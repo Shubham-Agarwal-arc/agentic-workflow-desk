@@ -1091,6 +1091,14 @@ def test_m3_invitation_can_be_revoked_by_admin(tenant_db):
             InvitationService(pool).accept(
                 ids["owner_b"], token="x" * 32, idempotency_key="m3-revoke-accept",
             )
+    with psycopg.connect(tenant_db["admin_url"], row_factory=dict_row) as admin:
+        outbox_state = admin.execute(
+            """SELECT cancelled_at FROM public.email_outbox
+               WHERE org_id = %s AND template = 'invitation'
+                 AND payload->>'invitation_id' = %s""",
+            (ids["org_a"], invite["id"]),
+        ).fetchone()
+        assert outbox_state["cancelled_at"] is not None
 
 
 @pytest.mark.m3_services
