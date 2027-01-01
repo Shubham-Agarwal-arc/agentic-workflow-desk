@@ -16,7 +16,9 @@
 
 - `src/m4_agent.py` provides bounded model-call reservation/settlement, provider usage parsing, conservative fallback estimation, and timeout/error accounting.
 - `src/model_provider.py` now validates and applies `MODEL_MAX_OUTPUT_TOKENS` (default 800, hard ceiling 2,000) and `MODEL_TIMEOUT_SECONDS` (default 60, hard ceiling 120) for both configured providers.
-- `tests/test_m4_agent.py` covers success settlement, provider failure, timeout, usage overrun, usage metadata shapes, and invalid reservation configuration.
+- `src/m4_agent.py` now also contains bounded 10-turn/12,000-character history, a three-round allowlisted in-process tool loop, a tenant-bound read-only ticket tool factory, an organization-filtered Postgres full-text retrieval adapter, and a conversation-turn orchestrator that persists assistant messages.
+- Added a pending-ticket action service adapter and a model-visible draft tool. The draft tool creates a pending action only; it does not create a ticket. Its database functions and authenticated confirmation route still need the forward migration and integration.
+- `tests/test_m4_agent.py` covers success settlement, provider failure, timeout, usage overrun, usage metadata shapes, invalid reservation configuration, server-bound tool identity, history bounds, tool-round limits, tenant-filtered retrieval, persisted turn orchestration, and pending-draft behavior. CI evidence is pending.
 
 ## Remaining M4 implementation
 
