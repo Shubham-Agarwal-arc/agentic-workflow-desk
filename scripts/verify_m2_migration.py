@@ -52,12 +52,12 @@ def assert_m2_schema() -> None:
                WHERE version IN (
                  '20261226144207', '20261226144223',
                  '20270101000100', '20270101000200', '20270101000300',
-                 '20270101000400', '20270101000500', '20270101000600'
+                 '20270101000400', '20270101000500', '20270101000600', '20270101000700'
                )"""
         ).fetchone()["n"]
-        if migrations not in (4, 8):
+        if migrations not in (4, 9):
             raise AssertionError(f"Expected the M2 or M3 migration chain, found {migrations} migrations")
-        tables = BASE_TABLES + (M3_TABLES if migrations == 8 else ())
+        tables = BASE_TABLES + (M3_TABLES if migrations == 9 else ())
         relations = conn.execute(
             """SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
                       pg_catalog.pg_get_userbyid(c.relowner) AS owner
@@ -115,7 +115,7 @@ def assert_m2_schema() -> None:
                 if allowed:
                     raise AssertionError(f"{role_name} has SELECT on {table}")
 
-        if migrations == 8:
+        if migrations == 9:
             for table in ("quota_counters", "platform_daily_usage", "platform_token_reservations"):
                 for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
                     allowed = conn.execute(
@@ -136,6 +136,7 @@ def assert_m2_schema() -> None:
                 "app.create_organization(text,text)", "app.accept_invitation(text)",
                 "app.reserve_global_token_budget(bigint,bigint)",
                 "app.settle_global_token_budget(uuid,bigint)",
+                "app.revoke_invitation(uuid)",
             ):
                 if not conn.execute(
                     "SELECT has_function_privilege('app_api', %s, 'EXECUTE') AS allowed",
