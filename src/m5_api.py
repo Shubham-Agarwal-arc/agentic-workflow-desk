@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Any
-from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.concurrency import run_in_threadpool
@@ -11,7 +9,7 @@ from starlette.requests import Request as StarletteRequest
 from starlette.responses import JSONResponse
 
 from src.m3_services import ServiceError
-from src.m5_knowledge import KnowledgeBaseService, validate_document
+from src.m5_knowledge import KnowledgeBaseService
 
 
 class KnowledgeDocumentCreate(BaseModel):
@@ -41,11 +39,6 @@ def knowledge() -> KnowledgeBaseService:
 
 def close_knowledge() -> None:
     knowledge.cache_clear()
-
-
-def _request_context(request: StarletteRequest):
-    from src import m3_api
-    return m3_api._request_id(request), m3_api._verified_subject(request), m3_api._org_id(request)
 
 
 def _error(error: ServiceError, request_id: str) -> JSONResponse:
