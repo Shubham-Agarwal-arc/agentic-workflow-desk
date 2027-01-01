@@ -21,7 +21,7 @@ concurrency:
   # Isolate CI runs by commit so an older runner stuck pulling unrelated
   # dependencies cannot hold the current milestone's focused test job.
   group: m2-postgres-${{ github.ref }}-${{ github.sha }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   tenant-security:
@@ -96,3 +96,5 @@ jobs:
         run: supabase stop --no-backup
 
 # Rerun isolated M2 baseline against the final M3 migration set.
+
+# Keep the final M2 regression queued until a runner is available.
