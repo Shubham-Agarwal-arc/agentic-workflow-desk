@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: firestore-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   firestore-emulator-tests:
     runs-on: ubuntu-latest
