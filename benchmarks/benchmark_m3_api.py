@@ -41,6 +41,7 @@ from psycopg.conninfo import make_conninfo
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--concurrency", type=int, default=25)
+    parser.add_argument("--pool-size", type=int, default=10)
     parser.add_argument("--list-requests", type=int, default=250)
     parser.add_argument("--seed-tickets", type=int, default=500)
     parser.add_argument("--max-p95-ms", type=float, default=500.0)
@@ -170,7 +171,7 @@ async def run_benchmark(args: argparse.Namespace) -> dict:
         "DATABASE_URL": app_url,
         "DB_SSLMODE": "disable",
         "DB_POOL_MIN_SIZE": "1",
-        "DB_POOL_MAX_SIZE": "10",
+        "DB_POOL_MAX_SIZE": str(args.pool_size),
         "DB_POOL_TIMEOUT_SECONDS": "10",
         "SUPABASE_URL": "https://performance.supabase.invalid",
         "SUPABASE_JWT_MODE": "jwks",
@@ -278,7 +279,7 @@ async def run_benchmark(args: argparse.Namespace) -> dict:
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "database": "disposable local Supabase/PostgreSQL (loopback only)",
         "concurrency": args.concurrency,
-        "pool_max_size": 10,
+        "pool_max_size": args.pool_size,
         "seeded_tickets": args.seed_tickets,
         "jwt": "RS256 signature and claims verified; JWKS key lookup stubbed locally",
         "excluded": ["external Supabase Auth/JWKS network latency", "model inference", "hosted-region network latency"],
@@ -304,6 +305,8 @@ def main() -> int:
     args = parse_args()
     if args.concurrency < 1 or args.concurrency > 100:
         raise SystemExit("--concurrency must be between 1 and 100")
+    if args.pool_size < 1 or args.pool_size > 50:
+        raise SystemExit("--pool-size must be between 1 and 50")
     if args.list_requests < args.concurrency:
         raise SystemExit("--list-requests must be at least --concurrency")
     if args.seed_tickets < 1:
