@@ -21,7 +21,7 @@ export default function WorkspacePanels(p:Props) {
   const [ticketFilter,setTicketFilter]=useState("all"), [assignmentFilter,setAssignmentFilter]=useState("all"), [comment,setComment]=useState(""), [internal,setInternal]=useState(false);
   const [newTitle,setNewTitle]=useState(""), [newDescription,setNewDescription]=useState(""), [newPriority,setNewPriority]=useState<"low"|"medium"|"high">("medium");
   const [docs,setDocs]=useState<Doc[]>([]), [selectedDoc,setSelectedDoc]=useState<{document:Doc;versions:Array<{version:number;title:string;status:string;created_at:string}>}|null>(null);
-  const [preview,setPreview]=useState<{title?:string;status?:string;chunks?:Array<{ordinal:number;content:string}>}|null>(null);
+  const [preview,setPreview]=useState<{title?:string;status?:string;passages?:string[]}|null>(null);
   const [editTitle,setEditTitle]=useState(""), [editContent,setEditContent]=useState(""), [createTitle,setCreateTitle]=useState(""), [createContent,setCreateContent]=useState("");
   const [members,setMembers]=useState<Member[]>([]), [invites,setInvites]=useState<Invite[]>([]), [inviteEmail,setInviteEmail]=useState(""), [inviteRole,setInviteRole]=useState<Role>("requester");
   const [usage,setUsage]=useState<unknown[]>([]), [audit,setAudit]=useState<Array<Record<string,unknown>>>([]);
@@ -104,7 +104,7 @@ export default function WorkspacePanels(p:Props) {
   }
   async function previewDoc(version:number){
     if(!selectedDoc)return;setLoading(true);
-    try{const r=await apiRequest<{title?:string;status?:string;chunks?:Array<{ordinal:number;content:string}>}>(orgPath(orgId,"/kb/documents/"+selectedDoc.document.id+"/versions/"+version+"/preview"),{accessToken,method:"GET"});setPreview(r);}
+    try{const r=await apiRequest<{title?:string;status?:string;passages?:string[]}>(orgPath(orgId,"/kb/documents/"+selectedDoc.document.id+"/versions/"+version+"/preview"),{accessToken,method:"GET"});setPreview(r);}
     catch(e){onNotice(errorText(e));}finally{setLoading(false);}
   }
   async function docAction(action:"publish"|"rollback"|"archive",version?:number){
@@ -164,7 +164,7 @@ export default function WorkspacePanels(p:Props) {
         <div className="version-list"><b>Version history</b>{selectedDoc.versions.map(v=><div className="version-row" key={v.version}><span>v{v.version} · {v.title} · {v.status}</span>{admin&&<button className="text-button" onClick={()=>void previewDoc(v.version)}>Preview</button>}
           {admin&&v.status==="published"&&v.version!==selectedDoc.document.current_version&&<button className="text-button" onClick={()=>void docAction("rollback",v.version)}>Rollback</button>}
           {admin&&v.status==="draft"&&<button className="text-button" onClick={()=>void docAction("publish",v.version)}>Publish</button>}</div>)}</div>
-        {preview&&<div className="preview-panel"><b>{preview.title??"Version preview"} · {preview.status}</b>{(preview.chunks??[]).map(c=><blockquote key={c.ordinal}><small>Passage {c.ordinal}</small>{c.content}</blockquote>)}</div>}
+        {preview&&<div className="preview-panel"><b>{preview.title??"Version preview"} · {preview.status}</b>{(preview.passages??[]).map((content,index)=><blockquote key={index}><small>Passage {index+1}</small>{content}</blockquote>)}</div>}
         {admin&&<><form className="inline-form" onSubmit={updateDoc}><h3>Create a new draft version</h3><label htmlFor="edit-doc-title">Document title</label><input id="edit-doc-title" value={editTitle} onChange={e=>setEditTitle(e.target.value)} required maxLength={200}/><label htmlFor="edit-doc-content">Markdown content</label><textarea id="edit-doc-content" value={editContent} onChange={e=>setEditContent(e.target.value)} required maxLength={120000}/><button disabled={saving||!editContent.trim()}>Save draft version</button></form><button className="danger-button" disabled={saving} onClick={()=>void docAction("archive")}>Archive document</button></>}
       </>}</div></div>
     {admin&&<form className="create-ticket-form" onSubmit={createDoc}><h2>Create knowledge document</h2><label htmlFor="create-doc-title">Title</label><input id="create-doc-title" value={createTitle} onChange={e=>setCreateTitle(e.target.value)} required maxLength={200}/><label htmlFor="create-doc-content">Markdown content</label><textarea id="create-doc-content" value={createContent} onChange={e=>setCreateContent(e.target.value)} required maxLength={120000}/><button disabled={saving||!createTitle.trim()||!createContent.trim()}>Create draft</button></form>}

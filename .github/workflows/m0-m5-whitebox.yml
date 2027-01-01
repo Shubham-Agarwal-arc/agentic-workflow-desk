@@ -12,8 +12,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: m0-m5-whitebox-${{ github.ref }}
-  cancel-in-progress: false
+  group: m0-m6-full-${{ github.ref }}
+  cancel-in-progress: true
+
 
 jobs:
   full-stack-whitebox:
