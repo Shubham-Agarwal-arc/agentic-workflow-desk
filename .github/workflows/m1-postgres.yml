@@ -91,7 +91,7 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: |
-          supabase db reset --last 1
+          supabase db reset --version 20261226144223
           supabase migration list
 
       - name: Reproduce the legacy audit foreign-key failure and seed history
