@@ -9,6 +9,7 @@ on:
       - "src/m3_services.py"
       - "src/tenant_db.py"
       - "src/web_app.py"
+      - "requirements.supabase.txt"
       - "supabase/migrations/**"
       - ".github/workflows/m3-performance.yml"
   workflow_dispatch:
