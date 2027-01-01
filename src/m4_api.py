@@ -17,6 +17,9 @@ from src.m4_agent import (
 )
 
 
+_M4_REQUEST_SLOTS = asyncio.Semaphore(8)
+
+
 async def add_conversation_message(request: StarletteRequest) -> JSONResponse:
     from src import m3_api
     from src.model_provider import create_chat_model
@@ -42,8 +45,11 @@ async def add_conversation_message(request: StarletteRequest) -> JSONResponse:
                 "configuration_error", "DAILY_TOKEN_BUDGET must be configured.", 503
             )
 
-        result = await asyncio.wait_for(
-            answer_conversation(
+        if _M4_REQUEST_SLOTS.locked():
+            raise ServiceError("service_busy", "Chat is busy. Retry shortly.", 429)
+        async with _M4_REQUEST_SLOTS:
+            result = await asyncio.wait_for(
+                answer_conversation(
                 user_id=user_id,
                 org_id=org_id,
                 conversation_id=conversation_id,
@@ -60,9 +66,9 @@ async def add_conversation_message(request: StarletteRequest) -> JSONResponse:
                 daily_budget=daily_budget,
                 pending_action_service=PendingTicketActionService(pool),
                 request_id=request_id,
-            ),
-            timeout=65.0,
-        )
+                ),
+                timeout=65.0,
+            )
         return JSONResponse(result, status_code=201)
     except ServiceError as error:
         return m3_api._error(error, request_id)
