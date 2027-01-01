@@ -148,7 +148,7 @@ def seed_database(admin_url: str, seed_tickets: int) -> tuple[str, uuid.UUID, li
     return app_url, org_id, user_ids
 
 
-def make_tokens(user_ids: list[uuid.UUID]) -> tuple[dict[uuid.UUID, str], object]:
+def make_tokens(user_ids: list[uuid.UUID], token_lifetime_seconds: int = 3600) -> tuple[dict[uuid.UUID, str], object]:
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     now = int(time.time())
     tokens: dict[uuid.UUID, str] = {}
@@ -158,7 +158,7 @@ def make_tokens(user_ids: list[uuid.UUID]) -> tuple[dict[uuid.UUID, str], object
             "iss": "https://performance.supabase.invalid/auth/v1",
             "aud": "authenticated",
             "iat": now,
-            "exp": now + 3600,
+            "exp": now + token_lifetime_seconds,
             "email": f"perf-{index}@example.test",
         }
         tokens[user_id] = jwt.encode(
@@ -187,7 +187,7 @@ async def run_benchmark(args: argparse.Namespace) -> dict:
 
     # Keep actual PyJWT signature, issuer, audience and expiry verification;
     # replace only the external JWKS fetch with the locally generated test key.
-    tokens, public_key = make_tokens(users)
+    tokens, public_key = make_tokens(users, token_lifetime_seconds=max(3600, args.soak_seconds + 1800))
 
     class LocalTestJWKS:
         def get_signing_key_from_jwt(self, token: str):
