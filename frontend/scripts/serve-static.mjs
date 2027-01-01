@@ -28,12 +28,10 @@ function resolveCandidates(requestPath) {
   } catch {
     return [];
   }
-
   if (decoded.includes(String.fromCharCode(0)) || decoded.includes("\\")) return [];
   const relative = decoded.split("/").filter(Boolean).join(path.sep);
   const target = path.resolve(root, relative);
   if (target !== root && !target.startsWith(root + path.sep)) return [];
-
   return [
     target,
     target.endsWith(".html") ? target : target + ".html",
@@ -47,7 +45,6 @@ const server = http.createServer(async (request, response) => {
     response.end();
     return;
   }
-
   const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
   let filePath;
   for (const candidate of resolveCandidates(pathname)) {
@@ -85,5 +82,5 @@ const server = http.createServer(async (request, response) => {
 });
 
 server.listen(port, "127.0.0.1", () => {
-  process.stdout.write(\`Serving static export at http://127.0.0.1:\${port}\n\`);
+  process.stdout.write("Serving static export at http://127.0.0.1:" + port + "\n");
 });
