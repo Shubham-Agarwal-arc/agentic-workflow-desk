@@ -469,3 +469,13 @@ For each task performed, append:
 - Added isolated `.github/workflows/m4-agent.yml` for the M4 unit and non-live-model regression suite. The current unit run was triggered on an earlier M4 foundation commit; the later orchestration additions still require a fresh run and must not be called green until the latest branch head is tested.
 - **Remaining:** add the forward-only pending-action SQL functions with 15-minute expiry and atomic same-user/same-org one-time confirmation; run clean local Supabase migration and race/replay/tenant tests; mount the new routes; add explicit route-level tests; verify model/provider settings; run latest-head M4 CI. M4 remains open.
 - The M3 one-hour soak continues independently; no M4 files are included in its path filter. No hosted database migration, deployment, or main merge was performed.
+
+
+### 2027-01-01 — M0–M5 consolidated acceptance confirmed; M6 started
+
+- Verified full white-box run [#53148664127](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53148664127) completed successfully on `43beca47b830e779dfd57eb8c477a0d45dcc27f9`.
+- All 16 substantive workflow steps passed: full-history Gitleaks, hash-locked Python dependencies, frontend dependency install/lint/build, local Supabase startup, complete M0–M5 migration replay, schema/RLS/grants/index/migration-ledger assertions, backend suite, M5 ONNX embedding smoke test and cleanup.
+- Backend result: **166 passed, 1 skipped, 6 deselected**. The legacy M1 repository integration file is excluded from the final M2–M5 schema job because M2 replaces its prototype schema; it remains covered by the isolated M1 regression workflow. No live-LLM claim is made.
+- M6 scope and acceptance gates recorded in `docs/M6_WEB.md`: complete responsive requester/agent/admin/owner web experience, M5 knowledge UI and citations, authenticated API client, and W1–W8 end-to-end acceptance.
+- M6 is **IN PROGRESS**. The current frontend is still a single-screen chat prototype; no screen or end-to-end acceptance is being marked complete yet.
+- No hosted database, production deployment, or merge to `main` was performed.
