@@ -101,3 +101,5 @@ jobs:
       - name: Stop local Supabase stack
         if: always() && steps.setup-cli.outcome == 'success'
         run: supabase stop --no-backup
+
+# Rerun isolated M1 audit regression against the final branch.
