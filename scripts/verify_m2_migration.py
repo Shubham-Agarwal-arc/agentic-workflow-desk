@@ -197,6 +197,22 @@ def assert_m2_schema() -> None:
                     (function_name,),
                 ).fetchone()["allowed"]:
                     raise AssertionError(f"app_api cannot execute required M4 function {function_name}")
+                function_security = conn.execute(
+                    """SELECT p.prosecdef, p.proconfig,
+                              pg_catalog.pg_get_userbyid(p.proowner) AS owner
+                       FROM pg_catalog.pg_proc p
+                       WHERE p.oid = %s::regprocedure""",
+                    (function_name,),
+                ).fetchone()
+                if function_security is None or not function_security["prosecdef"]:
+                    raise AssertionError(f"M4 function is not SECURITY DEFINER: {function_name}")
+                if function_security["owner"] == "app_api":
+                    raise AssertionError(f"app_api must not own M4 function {function_name}")
+                if not any(
+                    setting in (function_security["proconfig"] or [])
+                    for setting in ("search_path=", "search_path=\"\"")
+                ):
+                    raise AssertionError(f"M4 function must pin an empty search_path: {function_name}")
                 for role_name in ("anon", "authenticated"):
                     if conn.execute(
                         "SELECT has_function_privilege(%s, %s, 'EXECUTE') AS allowed",
