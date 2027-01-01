@@ -484,3 +484,76 @@ def test_completed_idempotent_turn_is_replayed_without_model_call():
     ))
     assert result["answer"] == "previous answer"
     assert result["replayed"] is True
+
+
+def test_model_provider_limits_have_safe_defaults_and_hard_ceilings(monkeypatch):
+    from src.model_provider import _model_limits
+
+    monkeypatch.delenv("MODEL_MAX_OUTPUT_TOKENS", raising=False)
+    monkeypatch.delenv("MODEL_TIMEOUT_SECONDS", raising=False)
+    assert _model_limits() == (800, 60.0)
+    monkeypatch.setenv("MODEL_MAX_OUTPUT_TOKENS", "2001")
+    with pytest.raises(RuntimeError):
+        _model_limits()
+    monkeypatch.setenv("MODEL_MAX_OUTPUT_TOKENS", "800")
+    monkeypatch.setenv("MODEL_TIMEOUT_SECONDS", "121")
+    with pytest.raises(RuntimeError):
+        _model_limits()
+
+
+def test_pending_action_confirmation_uses_atomic_database_function():
+    from src.m4_agent import PendingTicketActionService
+
+    captured = {}
+
+    class Connection:
+        def execute(self, sql, params):
+            captured["sql"] = sql
+            captured["params"] = params
+            self.last_sql = sql
+            return self
+
+        def fetchone(self):
+            if "SELECT role FROM public.memberships" in self.last_sql:
+                return {"role": "requester"}
+            return {"result": {"ticket_number": 42, "status": "open"}}
+
+    class Pool:
+        class Transaction:
+            def __enter__(self):
+                return Connection()
+
+            def __exit__(self, *args):
+                return False
+
+        def transaction(self, user_id, org_id):
+            captured["identity"] = (user_id, org_id)
+            return self.Transaction()
+
+    result = PendingTicketActionService(Pool()).confirm(
+        "verified-user", "verified-org", "action-1",
+    )
+    assert result == {"ticket_number": 42, "status": "open"}
+    assert "app.confirm_pending_ticket" in captured["sql"]
+    assert captured["identity"] == ("verified-user", "verified-org")
+
+
+def test_chat_kill_switch_blocks_before_persisting_message(monkeypatch):
+    from src.m4_agent import answer_conversation
+    from src.m3_services import ServiceError
+
+    class NeverCalled:
+        def add_user_message(self, *args, **kwargs):
+            raise AssertionError("disabled chat must not persist a message")
+
+    monkeypatch.setenv("CHAT_ENABLED", "false")
+    with pytest.raises(ServiceError) as error:
+        asyncio.run(answer_conversation(
+            user_id="verified-user", org_id="verified-org",
+            conversation_id="conversation-1", content="hello",
+            idempotency_key="request-key",
+            conversation_service=NeverCalled(), conversation_store=NeverCalled(),
+            ticket_service=NeverCalled(), model=NeverCalled(), budget=FakeBudget(),
+            retrieve_for_org=lambda *args, **kwargs: [], daily_budget=10000,
+        ))
+    assert error.value.status == 503
