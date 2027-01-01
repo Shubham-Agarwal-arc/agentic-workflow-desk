@@ -17,12 +17,12 @@
 
 ## API routes
 
-All routes require a verified bearer token and the active organization path parameter. Document writes require admin or owner membership; identity and tenant IDs are never accepted from request bodies.
+All routes require a verified bearer token and the active organization path parameter. Document writes require admin or owner membership; identity and tenant IDs are never accepted from request bodies. Create, edit and rollback operations require an `Idempotency-Key`; list uses a UUID keyset cursor.
 
 | Method | Route | Purpose |
 |---|---|---|
 | POST | `/v1/orgs/{org_id}/kb/documents` | Create a draft document |
-| GET | `/v1/orgs/{org_id}/kb/documents` | List visible documents |
+| GET | `/v1/orgs/{org_id}/kb/documents` | List visible documents with keyset pagination |
 | GET | `/v1/orgs/{org_id}/kb/documents/{document_id}` | Read document/version metadata |\n| GET | `/v1/orgs/{org_id}/kb/citations/{chunk_id}` | Read one exact passage from the current published version |
 | PUT | `/v1/orgs/{org_id}/kb/documents/{document_id}` | Create a new draft version |
 | GET | `/v1/orgs/{org_id}/kb/documents/{document_id}/versions/{version}/preview` | Admin preview of a version |
