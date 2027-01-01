@@ -79,3 +79,5 @@ jobs:
 # Final rerun includes all M3 service/API routes and eight forward migrations.
 
 # Acceptance rerun: nine migrations and invitation outbox cancellation regression.
+
+# Final rerun: membership audit trigger and full ten-migration M3 chain.
