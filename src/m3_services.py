@@ -36,7 +36,12 @@ def _canonical_hash(value: dict[str, Any]) -> str:
 def _json(row: dict[str, Any] | None) -> dict[str, Any] | None:
     if row is None:
         return None
-    return {key: value.isoformat() if isinstance(value, datetime) else value for key, value in row.items()}
+    return {
+        key: value.isoformat() if isinstance(value, datetime)
+        else str(value) if isinstance(value, UUID)
+        else value
+        for key, value in row.items()
+    }
 
 
 def _audit(conn, org_id: UUID, actor_id: UUID, action: str, target_type: str,
@@ -70,6 +75,11 @@ def _idempotency_begin(conn, org_id: UUID, user_id: UUID, key: str,
     if not isinstance(key, str) or not key.strip() or len(key) > 200:
         raise ServiceError("idempotency_key_required", "A valid Idempotency-Key header is required.", 400)
     digest = _canonical_hash(request)
+    conn.execute(
+        """DELETE FROM public.idempotency_keys
+           WHERE org_id = %s AND user_id = %s AND key = %s AND expires_at <= now()""",
+        (org_id, user_id, key),
+    )
     conn.execute(
         """INSERT INTO public.idempotency_keys
            (org_id, user_id, key, request_hash, response, expires_at)
