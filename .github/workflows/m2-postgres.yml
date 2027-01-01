@@ -64,6 +64,7 @@ jobs:
           mv supabase/migrations/20270101000500_m3_revoke_browser_idempotency_grants.sql /tmp/awd-m3/
           mv supabase/migrations/20270101000600_m3_global_token_budget.sql /tmp/awd-m3/
           mv supabase/migrations/20270101000700_m3_cancel_revoked_invitation_email.sql /tmp/awd-m3/
+          mv supabase/migrations/20270101000800_m3_membership_audit.sql /tmp/awd-m3/
 
       - name: Replay only the prior bootstrap and M1 migrations
         run: |
