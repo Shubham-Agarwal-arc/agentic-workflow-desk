@@ -615,13 +615,8 @@ class PendingTicketActionService:
         with self.pool.transaction(user_id, org_id) as conn:
             _membership(conn, user_id, org_id)
             rows = conn.execute(
-                """SELECT id, expires_at
-                   FROM public.pending_actions
-                   WHERE org_id = %s AND user_id = %s AND conversation_id = %s
-                     AND type = 'ticket.create'
-                     AND consumed_at IS NULL AND expires_at > now()
-                   ORDER BY expires_at DESC LIMIT 10""",
-                (org_id, user_id, conversation_id),
+                "SELECT * FROM app.list_open_pending_ticket_actions(%s)",
+                (conversation_id,),
             ).fetchall()
             return [
                 {
