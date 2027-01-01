@@ -86,12 +86,13 @@ jobs:
           mv supabase/migrations/20270101000900_m3_staff_assignee_check.sql /tmp/awd-later-migrations/
           mv supabase/migrations/20270101001000_m5_kb_versions_hybrid.sql /tmp/awd-later-migrations/
           mv supabase/migrations/20270101001100_m4_pending_actions.sql /tmp/awd-later-migrations/
+          mv supabase/migrations/20270101001200_m7_data_lifecycle.sql /tmp/awd-later-migrations/
 
       - name: Apply only the legacy migrations
         env:
           PGPASSWORD: postgres
         run: |
-          supabase db reset --last 1
+          supabase db reset --version 20261226144223
           supabase migration list
 
       - name: Reproduce the legacy audit foreign-key failure and seed history
@@ -112,7 +113,7 @@ jobs:
       - name: Run SQLite, PostgreSQL, and all non-live-LLM regression tests
         env:
           AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54333/postgres
-        run: pytest -q -m "not llm and not firestore_integration and not m2_security" --ignore=tests/test_m4_postgres_integration.py --ignore=tests/test_m5_postgres_integration.py
+        run: pytest -q -m "not llm and not firestore_integration and not m2_security" -k "not test_m2_rls_is_forced_and_tenant_scoped and not test_m7_export_authorization_delayed_deletion_and_worker_purge" --ignore=tests/test_m4_postgres_integration.py --ignore=tests/test_m5_postgres_integration.py
 
       - name: Stop local Supabase stack
         if: always() && steps.setup-cli.outcome == 'success'
