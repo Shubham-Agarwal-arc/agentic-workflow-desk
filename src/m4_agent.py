@@ -121,7 +121,11 @@ async def invoke_with_budget(
         )
 
 
-def build_in_process_read_tools(\n    ticket_service: Any, *, user_id: Any, org_id: Any,\n    pending_action_service: Any | None = None, conversation_id: Any | None = None,\n    drafted_actions: list[dict[str, Any]] | None = None,\n) -> list[Any]:
+def build_in_process_read_tools(
+    ticket_service: Any, *, user_id: Any, org_id: Any,
+    pending_action_service: Any | None = None, conversation_id: Any | None = None,
+    drafted_actions: list[dict[str, Any]] | None = None,
+) -> list[Any]:
     """Build read-only LangChain tools bound to verified server-side identity.
 
     The model cannot supply or override the user or organization identifiers.
