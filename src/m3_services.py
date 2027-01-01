@@ -367,3 +367,145 @@ class TicketService:
                     )
             _idempotency_finish(conn, org_id, user_id, idempotency_key, digest, result)
             return result
+
+
+def _user_idempotency_begin(conn, user_id: UUID, key: str,
+                            request: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
+    if not isinstance(key, str) or not key.strip() or len(key) > 200:
+        raise ServiceError("idempotency_key_required", "A valid Idempotency-Key header is required.", 400)
+    digest = _canonical_hash(request)
+    conn.execute(
+        """DELETE FROM public.user_idempotency_keys
+           WHERE user_id = %s AND key = %s AND expires_at <= now()""",
+        (user_id, key),
+    )
+    conn.execute(
+        """INSERT INTO public.user_idempotency_keys
+           (user_id, key, request_hash, response, expires_at)
+           VALUES (%s, %s, %s, '{}'::jsonb, now() + interval '24 hours')
+           ON CONFLICT (user_id, key) DO NOTHING""",
+        (user_id, key, digest),
+    )
+    row = conn.execute(
+        """SELECT request_hash, response FROM public.user_idempotency_keys
+           WHERE user_id = %s AND key = %s FOR UPDATE""",
+        (user_id, key),
+    ).fetchone()
+    if row is None or row["request_hash"] != digest:
+        raise ServiceError("idempotency_conflict", "This Idempotency-Key was already used for a different request.", 409)
+    response = row["response"]
+    return digest, response if isinstance(response, dict) and response else None
+
+
+def _user_idempotency_finish(conn, user_id: UUID, key: str,
+                             digest: str, response: dict[str, Any]) -> None:
+    conn.execute(
+        """UPDATE public.user_idempotency_keys SET response = %s::jsonb
+           WHERE user_id = %s AND key = %s AND request_hash = %s""",
+        (json.dumps(response, separators=(",", ":")), user_id, key, digest),
+    )
+
+
+class WorkspaceService:
+    def __init__(self, pool: TenantConnectionPool):
+        self.pool = pool
+
+    def create(self, user_id: UUID, *, name: str, slug: str,
+               idempotency_key: str) -> dict[str, Any]:
+        name = name.strip() if isinstance(name, str) else ""
+        slug = slug.strip().lower() if isinstance(slug, str) else ""
+        if not 1 <= len(name) <= 120:
+            raise ServiceError("validation_error", "Workspace name must be 1 to 120 characters.")
+        if not 2 <= len(slug) <= 63 or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
+            raise ServiceError("validation_error", "Workspace slug is invalid.")
+        request = {"name": name, "slug": slug}
+        with self.pool.transaction(user_id, None) as conn:
+            digest, replay = _user_idempotency_begin(conn, user_id, idempotency_key, request)
+            if replay is not None:
+                return replay
+            try:
+                org_id = conn.execute(
+                    "SELECT app.create_organization(%s, %s) AS org_id",
+                    (name, slug),
+                ).fetchone()["org_id"]
+            except Exception as error:
+                if getattr(error, "sqlstate", None) == "54000":
+                    raise ServiceError("quota_exceeded", "Workspace creation limit reached.", 429) from error
+                if getattr(error, "sqlstate", None) == "23505":
+                    raise ServiceError("slug_unavailable", "That workspace slug is already in use.", 409) from error
+                raise
+            result = {"org_id": str(org_id), "name": name, "slug": slug, "role": "owner"}
+            _user_idempotency_finish(conn, user_id, idempotency_key, digest, result)
+            return result
+
+
+class InvitationService:
+    def __init__(self, pool: TenantConnectionPool):
+        self.pool = pool
+
+    def create(self, user_id: UUID, org_id: UUID, *, email: str, role: str,
+               idempotency_key: str, request_id: str | None = None) -> dict[str, Any]:
+        import secrets
+        email = email.strip().lower() if isinstance(email, str) else ""
+        if not 3 <= len(email) <= 320 or "@" not in email:
+            raise ServiceError("validation_error", "A valid invitation email is required.")
+        if role not in {"requester", "agent", "admin"}:
+            raise ServiceError("validation_error", "Invitation role must be requester, agent, or admin.")
+        request = {"email": email, "role": role}
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+        with self.pool.transaction(user_id, org_id) as conn:
+            actor_role = _membership(conn, user_id, org_id)
+            _require_role(actor_role, "admin")
+            digest, replay = _idempotency_begin(conn, org_id, user_id, idempotency_key, request)
+            if replay is not None:
+                return replay
+            try:
+                conn.execute(
+                    "SELECT app.consume_quota('invitation_org_day', %s, 50, 86400)",
+                    (org_id,),
+                )
+            except Exception as error:
+                if getattr(error, "sqlstate", None) == "54000":
+                    raise ServiceError("quota_exceeded", "Daily invitation limit reached.", 429) from error
+                raise
+            row = conn.execute(
+                """INSERT INTO public.invitations
+                   (org_id, email, role, token_hash, created_by, expires_at)
+                   VALUES (%s, %s, %s, %s, %s, now() + interval '7 days')
+                   RETURNING id, email, role, expires_at""",
+                (org_id, email, role, token_hash, user_id),
+            ).fetchone()
+            result = _json(row)
+            _audit(conn, org_id, user_id, "invitation.created", "invitation", str(row["id"]), request_id)
+            conn.execute(
+                """INSERT INTO public.email_outbox
+                   (org_id, to_user_id, to_email, template, payload)
+                   VALUES (%s, NULL, %s, 'invitation',
+                           jsonb_build_object('invitation_id', %s, 'token', %s, 'role', %s))""",
+                (org_id, email, str(row["id"]), raw_token, role),
+            )
+            _idempotency_finish(conn, org_id, user_id, idempotency_key, digest, result)
+            return result
+
+    def accept(self, user_id: UUID, *, token: str, idempotency_key: str) -> dict[str, Any]:
+        if not isinstance(token, str) or not 20 <= len(token) <= 256:
+            raise ServiceError("invalid_invitation", "Invitation is invalid or expired.", 400)
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        request = {"token_hash": token_hash}
+        with self.pool.transaction(user_id, None) as conn:
+            digest, replay = _user_idempotency_begin(conn, user_id, idempotency_key, request)
+            if replay is not None:
+                return replay
+            try:
+                org_id = conn.execute(
+                    "SELECT app.accept_invitation(%s) AS org_id",
+                    (token_hash,),
+                ).fetchone()["org_id"]
+            except Exception as error:
+                if getattr(error, "sqlstate", None) in {"28000", "42501"}:
+                    raise ServiceError("invalid_invitation", "Invitation is invalid or expired.", 400) from error
+                raise
+            result = {"org_id": str(org_id), "status": "accepted"}
+            _user_idempotency_finish(conn, user_id, idempotency_key, digest, result)
+            return result
