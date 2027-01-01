@@ -557,3 +557,44 @@ def test_chat_kill_switch_blocks_before_persisting_message(monkeypatch):
             retrieve_for_org=lambda *args, **kwargs: [], daily_budget=10000,
         ))
     assert error.value.status == 503
+
+
+def test_pending_action_service_lists_only_unexpired_unconsumed_actions():
+    from datetime import datetime, timezone
+    from src.m4_agent import PendingTicketActionService
+
+    captured = {}
+
+    class Connection:
+        def execute(self, sql, params):
+            captured["sql"] = sql
+            captured["params"] = params
+            self.last_sql = sql
+            return self
+
+        def fetchone(self):
+            return {"role": "requester"}
+
+        def fetchall(self):
+            return [{
+                "id": "action-1",
+                "expires_at": datetime(2027, 1, 1, 12, 15, tzinfo=timezone.utc),
+            }]
+
+    class Pool:
+        class Transaction:
+            def __enter__(self):
+                return Connection()
+
+            def __exit__(self, *args):
+                return False
+
+        def transaction(self, user_id, org_id):
+            return self.Transaction()
+
+    actions = PendingTicketActionService(Pool()).list_open(
+        "verified-user", "verified-org", "conversation-1",
+    )
+    assert actions[0]["id"] == "action-1"
+    assert "consumed_at IS NULL AND expires_at > now()" in captured["sql"]
+    assert captured["params"] == ("verified-org", "verified-user", "conversation-1")
