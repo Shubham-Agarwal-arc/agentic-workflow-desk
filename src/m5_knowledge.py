@@ -156,11 +156,15 @@ class KnowledgeBaseService:
                         content: str, idempotency_key: str,
                         request_id: str | None = None) -> dict[str, Any]:
         title, content = validate_document(title, content)
+        with self.pool.transaction(user_id, org_id) as conn:
+            role = _membership(conn, user_id, org_id)
+            _require_role(role, "admin")
         chunks, vectors, checksum = self._prepare(content)
         request = {"title": title, "content_checksum": checksum}
         with self.pool.transaction(user_id, org_id) as conn:
             role = _membership(conn, user_id, org_id)
             _require_role(role, "admin")
+            conn.execute("SELECT id FROM public.organizations WHERE id = %s FOR UPDATE", (org_id,))
             digest, replay = _idempotency_begin(conn, org_id, user_id, idempotency_key, request)
             if replay is not None:
                 return replay
@@ -195,6 +199,9 @@ class KnowledgeBaseService:
                         title: str, content: str, idempotency_key: str,
                         request_id: str | None = None) -> dict[str, Any]:
         title, content = validate_document(title, content)
+        with self.pool.transaction(user_id, org_id) as conn:
+            role = _membership(conn, user_id, org_id)
+            _require_role(role, "admin")
         chunks, vectors, checksum = self._prepare(content)
         request = {"document_id": str(document_id), "title": title, "content_checksum": checksum}
         with self.pool.transaction(user_id, org_id) as conn:
@@ -336,6 +343,12 @@ class KnowledgeBaseService:
         with self.pool.transaction(user_id, org_id) as conn:
             role = _membership(conn, user_id, org_id)
             _require_role(role, "admin")
+            document = conn.execute(
+                "SELECT id FROM public.kb_documents WHERE org_id = %s AND id = %s FOR UPDATE",
+                (org_id, document_id),
+            ).fetchone()
+            if document is None:
+                raise ServiceError("not_found", "Knowledge document not found.", 404)
             source = conn.execute(
                 """SELECT title, checksum FROM public.kb_document_versions
                    WHERE org_id = %s AND document_id = %s AND version = %s
@@ -408,7 +421,7 @@ def retrieve_hybrid_for_org(pool: Any, user_id: UUID, org_id: UUID, query: str,
     vector = validate_embeddings([query_embedding], 1)[0]
     literal = _vector_literal(vector)
     sql = """WITH vector_ranked AS (
-      SELECT c.id, row_number() OVER (ORDER BY c.embedding <=> %s::extensions.vector) AS rank
+      SELECT c.id, row_number() OVER (ORDER BY c.embedding OPERATOR(extensions.<=>) %s::extensions.vector) AS rank
       FROM public.kb_chunks c
       JOIN public.kb_documents d ON d.org_id = c.org_id AND d.id = c.document_id
       WHERE c.org_id = %s AND d.status = 'published'
