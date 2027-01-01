@@ -19,12 +19,40 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request as StarletteRequest
 from starlette.responses import JSONResponse
 
-from src.m3_services import ServiceError, TicketService
+from src.m3_services import InvitationService, ServiceError, TicketService, WorkspaceService
 from src.tenant_db import TenantConnectionPool
 
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class WorkspaceCreate(StrictModel):
+    name: str = Field(min_length=1, max_length=120)
+    slug: str = Field(min_length=2, max_length=63)
+
+    @field_validator("name")
+    @classmethod
+    def valid_name(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("name must not be blank")
+        return value.strip()
+
+    @field_validator("slug")
+    @classmethod
+    def valid_slug(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("slug must not be blank")
+        return value.strip().lower()
+
+
+class InvitationCreate(StrictModel):
+    email: str = Field(min_length=3, max_length=320)
+    role: str = "requester"
+
+
+class InvitationAccept(StrictModel):
+    token: str = Field(min_length=20, max_length=256)
 
 
 class TicketCreate(StrictModel):
@@ -88,10 +116,23 @@ def services() -> TicketService:
     return TicketService(_pool())
 
 
+@lru_cache(maxsize=1)
+def workspaces() -> WorkspaceService:
+    return WorkspaceService(_pool())
+
+
+@lru_cache(maxsize=1)
+def invitations() -> InvitationService:
+    return InvitationService(_pool())
+
+
 def close_pool() -> None:
     if _pool.cache_info().currsize:
         _pool().close()
     services.cache_clear()
+    workspaces.cache_clear()
+    invitations.cache_clear()
+    _jwks_client.cache_clear()
     _pool.cache_clear()
 
 
@@ -219,6 +260,56 @@ async def me(request: StarletteRequest) -> JSONResponse:
             for row in rows
         ]
         return JSONResponse({"user_id": str(user_id), "memberships": memberships})
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def create_workspace(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = await run_in_threadpool(_verified_subject, request)
+        payload = await _payload(request, WorkspaceCreate)
+        result = await run_in_threadpool(
+            workspaces().create, user_id, name=payload.name, slug=payload.slug,
+            idempotency_key=request.headers.get("idempotency-key", ""),
+        )
+        return JSONResponse(result, status_code=201)
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def create_invitation(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = await run_in_threadpool(_verified_subject, request)
+        org_id = _org_id(request)
+        payload = await _payload(request, InvitationCreate)
+        result = await run_in_threadpool(
+            invitations().create, user_id, org_id, email=payload.email,
+            role=payload.role, idempotency_key=request.headers.get("idempotency-key", ""),
+            request_id=request_id,
+        )
+        return JSONResponse(result, status_code=201)
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def accept_invitation(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = await run_in_threadpool(_verified_subject, request)
+        payload = await _payload(request, InvitationAccept)
+        result = await run_in_threadpool(
+            invitations().accept, user_id, token=payload.token,
+            idempotency_key=request.headers.get("idempotency-key", ""),
+        )
+        return JSONResponse(result)
     except ServiceError as error:
         return _error(error, request_id)
     except Exception:
