@@ -401,6 +401,25 @@ class KnowledgeBaseService:
             return {"id": str(document_id), "version": version,
                     "restored_from": target_version, "title": source["title"], "status": "published"}
 
+    def get_citation(self, user_id: UUID, org_id: UUID, chunk_id: UUID) -> dict[str, Any]:
+        """Return one exact passage only when it belongs to the active published KB."""
+        with self.pool.transaction(user_id, org_id) as conn:
+            _membership(conn, user_id, org_id)
+            row = conn.execute(
+                """SELECT c.id::text AS id, d.id::text AS document_id, d.title,
+                          c.version, c.ordinal, c.content
+                   FROM public.kb_chunks c
+                   JOIN public.kb_documents d
+                     ON d.org_id = c.org_id AND d.id = c.document_id
+                   WHERE c.org_id = %s AND c.id = %s
+                     AND d.status = 'published'
+                     AND c.version = d.current_version""",
+                (org_id, chunk_id),
+            ).fetchone()
+            if row is None:
+                raise ServiceError("not_found", "Citation not found.", 404)
+            return _json(row)
+
     def archive(self, user_id: UUID, org_id: UUID, document_id: UUID,
                 *, request_id: str | None = None) -> None:
         with self.pool.transaction(user_id, org_id) as conn:
