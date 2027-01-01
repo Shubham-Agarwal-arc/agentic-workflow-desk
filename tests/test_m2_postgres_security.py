@@ -114,7 +114,7 @@ def tenant_db():
                 (ids["org_a"], ids["admin"], "admin"),
                 (ids["org_a"], ids["owner_a"], "owner"),
                 (ids["org_b"], ids["owner_b"], "owner"),
-                (ids["org_b"], ids["foreign_member"], "owner"),
+                (ids["org_b"], ids["foreign_member"], "agent"),
             ],
         )
         admin.execute(
