@@ -203,6 +203,10 @@ class TicketService:
              limit: int = 50, queue: bool = False) -> list[dict[str, Any]]:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
             raise ServiceError("validation_error", "limit must be between 1 and 100.")
+        if cursor is not None and (
+            isinstance(cursor, bool) or not isinstance(cursor, int) or cursor < 1
+        ):
+            raise ServiceError("validation_error", "cursor must be a positive ticket number.")
         with self.pool.transaction(user_id, org_id) as conn:
             role = _membership(conn, user_id, org_id)
             if queue:
