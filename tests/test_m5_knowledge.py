@@ -153,3 +153,55 @@ def test_document_validation_enforces_byte_limit_for_multibyte_utf8():
     with pytest.raises(ServiceError) as error:
         validate_document("Unicode document", content)
     assert error.value.status == 413
+
+
+
+def test_citation_lookup_is_tenant_scoped_and_current_published_only():
+    from src.m5_knowledge import KnowledgeBaseService
+
+    class Cursor:
+        def __init__(self, row=None):
+            self.row = row
+
+        def fetchone(self):
+            return self.row
+
+    class Connection:
+        def __init__(self):
+            self.calls = []
+
+        def execute(self, sql, params=()):
+            self.calls.append((sql, params))
+            if "SELECT role FROM public.memberships" in sql:
+                return Cursor({"role": "requester"})
+            return Cursor({
+                "id": "chunk-1", "document_id": "doc-1", "title": "VPN",
+                "version": 3, "ordinal": 1, "content": "Use the managed VPN client.",
+            })
+
+    class Pool:
+        def __init__(self):
+            self.conn = Connection()
+
+        class Transaction:
+            def __init__(self, conn):
+                self.conn = conn
+
+            def __enter__(self):
+                return self.conn
+
+            def __exit__(self, *args):
+                return False
+
+        def transaction(self, user_id, org_id):
+            return self.Transaction(self.conn)
+
+    pool = Pool()
+    service = KnowledgeBaseService(pool, embedder=None)
+    result = service.get_citation("verified-user", "verified-org", "chunk-1")
+    assert result["content"] == "Use the managed VPN client."
+    sql, params = pool.conn.calls[-1]
+    assert "c.org_id = %s" in sql
+    assert "d.status = 'published'" in sql
+    assert "c.version = d.current_version" in sql
+    assert params == ("verified-org", "chunk-1")
