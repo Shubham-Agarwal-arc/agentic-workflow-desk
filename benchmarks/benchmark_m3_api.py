@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from collections import deque
 import json
 import math
 import os
@@ -33,6 +34,7 @@ from urllib.parse import urlparse
 import httpx
 import jwt
 import psycopg
+import psutil
 from cryptography.hazmat.primitives.asymmetric import rsa
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
@@ -45,6 +47,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--list-requests", type=int, default=250)
     parser.add_argument("--seed-tickets", type=int, default=500)
     parser.add_argument("--max-p95-ms", type=float, default=500.0)
+    parser.add_argument("--soak-seconds", type=int, default=0)
+    parser.add_argument("--memory-sample-seconds", type=int, default=10)
     parser.add_argument("--output", type=Path, default=Path("benchmark-results.json"))
     return parser.parse_args()
 
@@ -201,7 +205,7 @@ async def run_benchmark(args: argparse.Namespace) -> dict:
     async with httpx.AsyncClient(
         transport=transport, base_url="http://localhost", timeout=30.0, limits=limits
     ) as client:
-        async def issue(kind: str, user_id: uuid.UUID, method: str, path: str, **kwargs):
+        async def issue(kind: str, user_id: uuid.UUID, method: str, path: str, *, record_latency: bool = True, **kwargs):
             headers = {
                 "Authorization": f"Bearer {tokens[user_id]}",
                 "X-Request-ID": f"perf-{uuid.uuid4()}",
@@ -210,7 +214,8 @@ async def run_benchmark(args: argparse.Namespace) -> dict:
             started = time.perf_counter()
             response = await client.request(method, path, headers=headers, **kwargs)
             elapsed = (time.perf_counter() - started) * 1000
-            latencies[kind].append(elapsed)
+            if record_latency:
+                latencies[kind].append(elapsed)
             expected = {"list": 200, "detail": 200, "create": 201, "me": 200}[kind]
             if response.status_code != expected:
                 failures.append({
@@ -274,6 +279,110 @@ async def run_benchmark(args: argparse.Namespace) -> dict:
             ))
         await run_wave("create", create_ops)
 
+        soak_result = None
+        if args.soak_seconds > 0:
+            process = psutil.Process()
+            soak_started = time.monotonic()
+            soak_deadline = soak_started + args.soak_seconds
+            soak_latencies = {
+                "list": deque(maxlen=20000),
+                "detail": deque(maxlen=20000),
+                "me": deque(maxlen=20000),
+            }
+            soak_counts = {"list": 0, "detail": 0, "me": 0}
+            memory_samples: list[dict[str, float]] = []
+
+            async def sample_memory():
+                while True:
+                    now = time.monotonic()
+                    rss_mb = process.memory_info().rss / (1024 * 1024)
+                    memory_samples.append({
+                        "elapsed_seconds": round(now - soak_started, 1),
+                        "rss_mb": round(rss_mb, 2),
+                    })
+                    remaining = soak_deadline - now
+                    if remaining <= 0:
+                        break
+                    await asyncio.sleep(min(args.memory_sample_seconds, remaining))
+
+            async def soak_worker(worker_index: int):
+                sequence = 0
+                while time.monotonic() < soak_deadline:
+                    user_id = users[(worker_index + sequence) % len(users)]
+                    kind_index = (worker_index + sequence) % 3
+                    if kind_index == 0:
+                        kind = "list"
+                        method = "GET"
+                        path = f"{org_path}/tickets?limit=50"
+                        options = {}
+                    elif kind_index == 1:
+                        kind = "detail"
+                        method = "GET"
+                        ticket_number = ((worker_index + sequence) % args.seed_tickets) + 1
+                        path = f"{org_path}/tickets/{ticket_number}"
+                        options = {}
+                    else:
+                        kind = "me"
+                        method = "GET"
+                        path = "/v1/me"
+                        options = {}
+
+                    started = time.perf_counter()
+                    await issue(
+                        kind, user_id, method, path,
+                        record_latency=False, **options
+                    )
+                    elapsed = (time.perf_counter() - started) * 1000
+                    soak_latencies[kind].append(elapsed)
+                    soak_counts[kind] += 1
+                    sequence += 1
+
+            memory_task = asyncio.create_task(sample_memory())
+            await asyncio.gather(*(soak_worker(index) for index in range(args.concurrency)))
+            await memory_task
+
+            flat_soak = [sample for values in soak_latencies.values() for sample in values]
+            rss_values = [sample["rss_mb"] for sample in memory_samples]
+            rss_times = [sample["elapsed_seconds"] for sample in memory_samples]
+            rss_slope_mb_per_minute = 0.0
+            if len(rss_values) >= 2:
+                mean_time = statistics.fmean(rss_times)
+                mean_rss = statistics.fmean(rss_values)
+                denominator = sum((value - mean_time) ** 2 for value in rss_times)
+                if denominator:
+                    slope_per_second = sum(
+                        (t - mean_time) * (rss - mean_rss)
+                        for t, rss in zip(rss_times, rss_values)
+                    ) / denominator
+                    rss_slope_mb_per_minute = slope_per_second * 60
+
+            soak_result = {
+                "duration_seconds": round(time.monotonic() - soak_started, 1),
+                "concurrency": args.concurrency,
+                "requests": sum(soak_counts.values()),
+                "requests_per_second": round(
+                    sum(soak_counts.values()) / max(time.monotonic() - soak_started, 0.001), 2
+                ),
+                "counts": soak_counts,
+                "results": {
+                    name: summary(list(values))
+                    for name, values in soak_latencies.items() if values
+                },
+                "combined": summary(flat_soak),
+                "memory": {
+                    "sample_count": len(memory_samples),
+                    "initial_rss_mb": rss_values[0] if rss_values else None,
+                    "final_rss_mb": rss_values[-1] if rss_values else None,
+                    "max_rss_mb": max(rss_values) if rss_values else None,
+                    "min_rss_mb": min(rss_values) if rss_values else None,
+                    "final_minus_initial_mb": round(rss_values[-1] - rss_values[0], 2) if rss_values else None,
+                    "max_minus_initial_mb": round(max(rss_values) - rss_values[0], 2) if rss_values else None,
+                    "rss_linear_trend_mb_per_minute": round(rss_slope_mb_per_minute, 3),
+                    "samples": memory_samples,
+                },
+                "note": "Read-only API traffic; memory is the benchmark runner process RSS. This is a local soak, not the hosted production process."
+            }
+
     result = {
         "benchmark": "M3 HTTP API + PostgreSQL app_api/RLS local performance smoke",
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
@@ -285,12 +394,21 @@ async def run_benchmark(args: argparse.Namespace) -> dict:
         "excluded": ["external Supabase Auth/JWKS network latency", "model inference", "hosted-region network latency"],
         "results": {name: summary(values) for name, values in latencies.items() if values},
         "request_count": sum(len(values) for values in latencies.values()),
+        "soak": soak_result,
         "failures": failures,
         "target": {"p95_ms": args.max_p95_ms, "description": "p95 API overhead excluding model inference"},
     }
     combined = [sample for values in latencies.values() for sample in values]
     result["combined"] = summary(combined)
-    result["passed"] = not failures and result["combined"]["p95_ms"] < args.max_p95_ms
+    soak_ok = (
+        soak_result is None
+        or (not failures and soak_result["combined"]["p95_ms"] < args.max_p95_ms)
+    )
+    result["passed"] = (
+        not failures
+        and result["combined"]["p95_ms"] < args.max_p95_ms
+        and soak_ok
+    )
     try:
         pool_stats = m3_api._pool()._pool.get_stats()
         result["pool_stats"] = pool_stats
@@ -311,6 +429,10 @@ def main() -> int:
         raise SystemExit("--list-requests must be at least --concurrency")
     if args.seed_tickets < 1:
         raise SystemExit("--seed-tickets must be positive")
+    if args.soak_seconds < 0 or args.soak_seconds > 3600:
+        raise SystemExit("--soak-seconds must be between 0 and 3600")
+    if args.memory_sample_seconds < 1 or args.memory_sample_seconds > 60:
+        raise SystemExit("--memory-sample-seconds must be between 1 and 60")
 
     result = asyncio.run(run_benchmark(args))
     serialized = json.dumps(result, indent=2, sort_keys=True)
