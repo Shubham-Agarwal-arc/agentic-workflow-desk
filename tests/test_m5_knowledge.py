@@ -8,6 +8,7 @@ from src.m3_services import ServiceError
 from src.m5_knowledge import (
     MAX_DOCUMENT_BYTES,
     MAX_EMBEDDING_DIMENSIONS,
+    retrieve_hybrid_for_org,
     chunk_markdown,
     validate_document,
     validate_embeddings,
@@ -63,3 +64,83 @@ def test_embedding_validation_rejects_non_finite_or_non_numeric_values(bad):
     vector[17] = bad
     with pytest.raises(ServiceError):
         validate_embeddings([vector], 1)
+
+
+
+def test_hybrid_retrieval_is_org_and_published_version_scoped():
+    class Cursor:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def fetchone(self):
+            return self.rows[0] if self.rows else None
+
+        def fetchall(self):
+            return self.rows
+
+    class Connection:
+        def __init__(self):
+            self.calls = []
+
+        def execute(self, sql, params=()):
+            self.calls.append((sql, params))
+            if "SELECT role FROM public.memberships" in sql:
+                return Cursor([{"role": "requester"}])
+            return Cursor([{
+                "chunk_id": "chunk-1",
+                "document_id": "doc-1",
+                "title": "VPN",
+                "version": 2,
+                "ordinal": 0,
+                "content": "Use the company VPN client.",
+                "score": 0.03,
+            }])
+
+    class Pool:
+        def __init__(self):
+            self.connection = Connection()
+
+        class Transaction:
+            def __init__(self, conn):
+                self.conn = conn
+
+            def __enter__(self):
+                return self.conn
+
+            def __exit__(self, *args):
+                return False
+
+        def transaction(self, user_id, org_id):
+            return self.Transaction(self.connection)
+
+    pool = Pool()
+    result = retrieve_hybrid_for_org(
+        pool, "verified-user", "verified-org", "VPN setup",
+        [0.0] * MAX_EMBEDDING_DIMENSIONS,
+    )
+    assert result[0].page_content == "Use the company VPN client."
+    assert result[0].metadata["id"] == "chunk-1"
+    sql, params = pool.connection.calls[-1]
+    assert "c.org_id = %s" in sql
+    assert "d.status = 'published'" in sql
+    assert "c.version = d.current_version" in sql
+    assert "OPERATOR(extensions.<=>)" in sql
+    assert params[-1] == 5
+
+
+def test_knowledge_api_models_reject_identity_fields_and_bad_versions():
+    from pydantic import ValidationError
+    from src.m5_api import KnowledgeDocumentCreate, KnowledgeVersionAction
+
+    model = KnowledgeDocumentCreate.model_validate({
+        "title": "VPN", "content": "# VPN\\n\\nUse the approved client."
+    })
+    assert model.title == "VPN"
+    with pytest.raises(ValidationError):
+        KnowledgeDocumentCreate.model_validate({
+            "title": "VPN", "content": "Text", "org_id": "attacker-org"
+        })
+    with pytest.raises(ValidationError):
+        KnowledgeVersionAction.model_validate({"version": 0})
+    with pytest.raises(ValidationError):
+        KnowledgeVersionAction.model_validate({"version": 1, "org_id": "attacker-org"})
