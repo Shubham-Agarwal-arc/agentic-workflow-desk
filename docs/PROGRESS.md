@@ -383,3 +383,15 @@ For each task performed, append:
 - Reconciled product scope: KB lifecycle is M5; export and account/organization deletion are M7; actual inference token-budget integration is M4. These remain product requirements, not M3 completion claims.
 - CI remains one disposable local Supabase/app_api job; pip cache is scoped to requirements.supabase.txt and concurrency is branch-scoped.
 - Acceptance remains pending the full ten-migration M3 workflow and relevant isolated M0/M1/M2 regressions. No hosted database, provider configuration, production deployment or main merge was performed.
+
+
+### 2027-01-01 — M4 foundation started while M3 one-hour soak runs
+
+- Kept the M3 one-hour performance workflow untouched; M4 changes are isolated from its path filters so they do not cancel or restart the soak.
+- Added `src/m4_agent.py` with a model-call token lifecycle: reserve global daily tokens before inference, settle provider-reported usage on success, and conservatively settle the full reservation on provider failure, timeout, or usage-accounting overrun. Verified caller and organization IDs are passed only from the server-side API boundary.
+- Added bounded model output and timeout configuration in `src/model_provider.py`: 800 output tokens and 60 seconds by default, with hard configuration ceilings of 2,000 tokens and 120 seconds.
+- Added `tests/test_m4_agent.py` for reservation ordering, successful settlement, provider error, timeout, provider usage metadata, over-reservation and invalid configuration. CI evidence is pending.
+- Added `docs/M4_AGENT.md` to track M4 acceptance and the remaining work.
+- **M4 remains in progress and is not wired into the versioned conversation route yet.** In-process tools, durable assistant messages, pending-action draft/confirm, and PostgreSQL race/tenant tests are still required. No claim of multi-turn end-to-end completion is made.
+- Black-box and white-box testing remain deliberately deferred until the M3 one-hour soak and M4 implementation are both complete, per user direction.
+- All changes remain on `product/v1`; no hosted database, deployment, or `main` branch changes.
