@@ -1,0 +1,56 @@
+name: M7 operations and lifecycle acceptance
+
+on:
+  push:
+    branches: ["product/**"]
+    paths:
+      - "src/m7_*.py"
+      - "src/m3_api.py"
+      - "src/m3_services.py"
+      - "src/web_app.py"
+      - "supabase/migrations/20270101001200_m7_data_lifecycle.sql"
+      - "tests/test_m7_lifecycle.py"
+      - "docs/M7_OPERATIONS.md"
+      - ".github/workflows/m7-lifecycle.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m7-lifecycle-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  postgres:
+    name: Clean local Supabase M7 lifecycle acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install local PostgreSQL test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.supabase.txt
+          python -m pip install pytest
+      - uses: supabase/setup-cli@v3
+        id: setup-cli
+        with:
+          version: "3.8.0"
+      - name: Start isolated local Supabase stack
+        run: |
+          supabase start -x gotrue,imgproxy,realtime,storage-api,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+      - name: Replay all migrations from empty local database
+        run: |
+          supabase db reset
+          supabase migration list
+      - name: Run M7 export, authorization, deletion and worker tests
+        env:
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: pytest -q tests/test_m7_lifecycle.py
+      - name: Stop local Supabase stack
+        if: always() && steps.setup-cli.outcome == 'success'
+        run: supabase stop --no-backup

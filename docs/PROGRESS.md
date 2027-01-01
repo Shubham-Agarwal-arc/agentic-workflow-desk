@@ -501,3 +501,15 @@ For each task performed, append:
 - Implementation commits: `bd79c1c` (conversation API/UI) and `93ceda8` (responsive UI styles).
 - Validation is pending on the latest head. Frontend run [#23](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53150280421) was superseded by the latest frontend run [#24](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53150292795). Do not mark M6.2 accepted until the latest frontend type-check/build and backend/M0–M5 regression results are reviewed.
 - No hosted database, production deployment, or merge to `main` was performed.
+
+
+### 2027-01-01 — M7 operations and data-lifecycle first slice
+
+- Added forward-only migration `20270101001200_m7_data_lifecycle.sql` with an RLS-protected lifecycle request table and a separate non-superuser, non-BYPASSRLS `app_worker` role.
+- Added an admin/owner-authorized organization export endpoint. Invitation token hashes and vector embeddings are excluded; the synchronous export is capped at 100,000 rows and returns an explicit 413 rather than silently truncating.
+- Added user account-deletion requests with a seven-day cancellation window. Active organization owners must transfer ownership or schedule organization deletion first.
+- Added owner-only organization deletion with exact-name confirmation, a seven-day grace period, immediate soft deletion to stop workspace access, and cancellation before processing.
+- Added worker functions for 90-day inactive-conversation and one-year audit retention, plus due organization hard deletion. Added a separate worker entry point for Supabase Auth Admin account deletion; credentials and scheduler are not configured by code.
+- Added `tests/test_m7_lifecycle.py`, `.github/workflows/m7-lifecycle.yml`, `docs/M7_OPERATIONS.md`, and M7 environment placeholders.
+- **Validation pending:** local migration replay and M7 PostgreSQL tests must pass before M7 acceptance. Account-deletion worker still requires human-configured `app_worker` credentials and Supabase Auth Admin key; backup-retention policy and independent restore drill remain human tasks. Large asynchronous exports remain a follow-up.
+- M3 one-hour soak remains a separate in-progress workflow. M7 work is on `product/v1` only; no hosted database, deployment, production scheduler, or `main` branch was changed.

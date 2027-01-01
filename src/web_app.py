@@ -277,6 +277,14 @@ from src.m4_api import (
     confirm_pending_action as m4_confirm_pending_action,
 )
 
+from src.m7_api import (
+    cancel_account_deletion as m7_cancel_account_deletion,
+    cancel_organization_deletion as m7_cancel_organization_deletion,
+    export_organization as m7_export_organization,
+    request_account_deletion as m7_request_account_deletion,
+    request_organization_deletion as m7_request_organization_deletion,
+)
+
 from src.m5_api import (
     archive_document as m5_archive_document,
     create_document as m5_create_document,
@@ -296,6 +304,11 @@ app = Starlette(
         Route("/api/chat", chat, methods=["POST"]),
         Route("/v1/me", m3_me, methods=["GET"]),
         Route("/v1/orgs", m3_create_workspace, methods=["POST"]),
+        Route("/v1/account/deletion-request", m7_request_account_deletion, methods=["POST"]),
+        Route("/v1/account/deletion-request", m7_cancel_account_deletion, methods=["DELETE"]),
+        Route("/v1/orgs/{org_id:uuid}/export", m7_export_organization, methods=["POST"]),
+        Route("/v1/orgs/{org_id:uuid}", m7_request_organization_deletion, methods=["DELETE"]),
+        Route("/v1/orgs/{org_id:uuid}/deletion-request/cancel", m7_cancel_organization_deletion, methods=["POST"]),
         Route("/v1/invitations/accept", m3_accept_invitation, methods=["POST"]),
         Route("/v1/orgs/{org_id:uuid}/invitations", m3_create_invitation, methods=["POST"]),
         Route("/v1/orgs/{org_id:uuid}/invitations", m3_list_invitations, methods=["GET"]),
