@@ -215,7 +215,7 @@
 - M2 migration already creates `kb_documents` and `kb_chunks`, including `vector(384)`, `tsvector`, organization-scoped composite foreign keys, and RLS foundations. M5 must extend these structures with forward-only migrations; do not edit applied migrations.
 - Existing `src/retriever.py` opens a persistent Chroma collection and is not tenant-scoped. It is the legacy path to replace only after the PostgreSQL retriever is validated.
 - Existing `scripts/evaluate_retrieval.py` and `benchmarks/retrieval_golden.json` provide a 20-query source-labeled Recall@k/MRR@k smoke baseline. First capture a reproducible baseline; expand labels if the current benchmark is too coarse to support passage-level quality claims.
-- Existing M4 agent retrieval adapter performs organization-filtered PostgreSQL full-text search, but does not yet satisfy the M5 hybrid pgvector + full-text + RRF requirement.
+- The M4 agent retrieval adapter now calls the M5 organization-filtered pgvector + full-text RRF retriever; end-to-end model/citation regression remains pending.
 - Existing knowledge content under `kb/` is a sample corpus. Import it as controlled sample data; do not make it globally visible across organizations.
 
 ### First implementation sequence
@@ -223,9 +223,9 @@
 1. Capture the existing 20-query retrieval baseline and record environment/model details.
 2. Inspect all KB-related RLS policies, grants, service helpers, embedding configuration, and M4 retrieval call sites.
 3. Design forward-only schema changes for immutable version metadata, indexing state, and safe publication/rollback.
-4. Implement and test tenant-scoped KB service/API behavior before switching the agent retriever.
-5. Implement atomic chunk indexing and hybrid retrieval, then compare against the frozen baseline.
-6. Wire structured, request-scoped citations into M4 response persistence/API only after citation authorization tests pass.
+4. Complete tenant-scoped KB service/API PostgreSQL tests and atomic indexing/race coverage.
+5. Validate ONNX embeddings and compare hybrid retrieval against the frozen baseline on the same sample corpus.
+6. Complete request-scoped citation validation and M6 citation/passage UI after authorization tests pass.
 
 ### 2027-01-01 — M5 first backend slice
 
