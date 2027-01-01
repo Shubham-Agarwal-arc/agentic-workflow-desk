@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
@@ -38,7 +38,7 @@ def _json(row: dict[str, Any] | None) -> dict[str, Any] | None:
     if row is None:
         return None
     return {
-        key: value.isoformat() if isinstance(value, datetime)
+        key: value.isoformat() if isinstance(value, (datetime, date))
         else str(value) if isinstance(value, UUID)
         else value
         for key, value in row.items()
@@ -553,14 +553,19 @@ class OrganizationAdminService:
                 raise ServiceError("forbidden", "Only an owner can change an owner's membership.", 403)
             if role == "owner" and actor_role != "owner":
                 raise ServiceError("forbidden", "Only an owner can grant ownership.", 403)
-            updated = conn.execute(
-                """UPDATE public.memberships
+            try:
+                updated = conn.execute(
+                    """UPDATE public.memberships
                    SET role = COALESCE(%s, role), status = COALESCE(%s, status),
                        updated_at = now()
                    WHERE org_id = %s AND user_id = %s
                    RETURNING user_id, role, status, created_at, updated_at""",
-                (role, status, org_id, member_id),
-            ).fetchone()
+                    (role, status, org_id, member_id),
+                ).fetchone()
+            except Exception as error:
+                if getattr(error, "sqlstate", None) == "23514":
+                    raise ServiceError("last_owner", "An organization must retain an active owner.", 409) from error
+                raise
             _audit(conn, org_id, user_id, "membership.updated", "membership", str(member_id), request_id)
             return _json(updated)
 
