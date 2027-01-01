@@ -52,6 +52,17 @@ jobs:
           supabase db reset --help
           supabase migration up --help
 
+      - name: Select isolated local PostgreSQL port
+        run: |
+          python - <<'PY'
+          import json
+          path = "supabase/config.jsonc"
+          with open(path, encoding="utf-8") as stream:
+              config = json.load(stream)
+          config.setdefault("db", {})["port"] = 54334
+          with open(path, "w", encoding="utf-8") as stream:
+              json.dump(config, stream, indent=2)
+          PY
       - name: Start disposable local Supabase stack
         run: |
           supabase start -x gotrue,imgproxy,realtime,storage-api,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
@@ -76,7 +87,7 @@ jobs:
 
       - name: Prove legacy tables are empty before replacement
         env:
-          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54334/postgres
         run: python -m scripts.verify_m2_migration preflight-empty
 
       - name: Apply the single pending M2 forward migration
@@ -86,12 +97,12 @@ jobs:
 
       - name: Verify schema, role, grants, RLS and migration history
         env:
-          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54334/postgres
         run: python -m scripts.verify_m2_migration assert-schema
 
       - name: Test tenant isolation and security using the real app_api login role
         env:
-          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54334/postgres
         run: pytest -q tests/test_m2_postgres_security.py -m "m2_security and not m3_services"
 
       - name: Stop local Supabase stack

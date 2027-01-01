@@ -80,6 +80,17 @@ jobs:
         with:
           version: "3.8.0"
 
+      - name: Select isolated local PostgreSQL port
+        run: |
+          python - <<'PY'
+          import json
+          path = "supabase/config.jsonc"
+          with open(path, encoding="utf-8") as stream:
+              config = json.load(stream)
+          config.setdefault("db", {})["port"] = 54332
+          with open(path, "w", encoding="utf-8") as stream:
+              json.dump(config, stream, indent=2)
+          PY
       - name: Start disposable local Supabase/PostgreSQL
         run: |
           supabase --version
@@ -92,7 +103,7 @@ jobs:
 
       - name: Verify schema, role grants, RLS, indexes and migration ledger (M0-M7)
         env:
-          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54332/postgres
         run: python -m scripts.verify_m2_migration assert-schema
 
       - name: Run M0-M6 white-box security and API contract tests
@@ -100,12 +111,12 @@ jobs:
 
       - name: Run M7 lifecycle white-box PostgreSQL acceptance
         env:
-          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54332/postgres
         run: pytest -q tests/test_m7_lifecycle.py
 
       - name: Run final-schema backend tests (M2-M5) and non-database regressions
         env:
-          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54332/postgres
         run: pytest -q -m "not llm and not firestore_integration" --ignore=tests/test_supabase_repository_integration.py
 
       - name: Smoke-test M5 ONNX embedding runtime

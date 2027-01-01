@@ -86,6 +86,17 @@ jobs:
         id: setup-cli
         with:
           version: "3.8.0"
+      - name: Select isolated local PostgreSQL port
+        run: |
+          python - <<'PY'
+          import json
+          path = "supabase/config.jsonc"
+          with open(path, encoding="utf-8") as stream:
+              config = json.load(stream)
+          config.setdefault("db", {})["port"] = 54338
+          with open(path, "w", encoding="utf-8") as stream:
+              json.dump(config, stream, indent=2)
+          PY
       - name: Start isolated local Postgres stack
         run: |
           supabase start -x gotrue,imgproxy,realtime,storage-api,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
@@ -95,11 +106,11 @@ jobs:
           supabase migration list
       - name: Verify M0-M5 schema, RLS, grants and retrieval indexes
         env:
-          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54338/postgres
         run: python -m scripts.verify_m2_migration assert-schema
       - name: Run M5 PostgreSQL lifecycle, RLS and hybrid retrieval acceptance
         env:
-          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54338/postgres
         run: pytest -q tests/test_m5_postgres_integration.py
       - name: Stop local Supabase stack
         if: always() && steps.setup-cli.outcome == 'success'

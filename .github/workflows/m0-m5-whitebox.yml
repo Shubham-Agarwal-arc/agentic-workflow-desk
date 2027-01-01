@@ -102,6 +102,17 @@ jobs:
         with:
           version: "3.8.0"
 
+      - name: Select isolated local PostgreSQL port
+        run: |
+          python - <<'PY'
+          import json
+          path = "supabase/config.jsonc"
+          with open(path, encoding="utf-8") as stream:
+              config = json.load(stream)
+          config.setdefault("db", {})["port"] = 54331
+          with open(path, "w", encoding="utf-8") as stream:
+              json.dump(config, stream, indent=2)
+          PY
       - name: Start disposable local Supabase/PostgreSQL
         run: |
           supabase --version
@@ -114,7 +125,7 @@ jobs:
 
       - name: Verify complete schema, role grants, RLS, indexes and migration ledger (M0-M5)
         env:
-          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54331/postgres
         run: python -m scripts.verify_m2_migration assert-schema
 
       - name: Run M0-M6 white-box security and API contract tests
@@ -122,7 +133,7 @@ jobs:
 
       - name: Run final-schema backend tests (M2-M5) and non-database regressions
         env:
-          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54331/postgres
         # M1 repository integration tests intentionally target the pre-M2
         # prototype schema (bigint tickets + ticket_audit_events). M2 replaces
         # those tables with tenant-scoped UUID tickets + audit_events. M1 is

@@ -97,6 +97,17 @@ jobs:
           supabase start --help
           supabase db reset --help
           supabase migration list --help
+      - name: Select isolated local PostgreSQL port
+        run: |
+          python - <<'PY'
+          import json
+          path = "supabase/config.jsonc"
+          with open(path, encoding="utf-8") as stream:
+              config = json.load(stream)
+          config.setdefault("db", {})["port"] = 54330
+          with open(path, "w", encoding="utf-8") as stream:
+              json.dump(config, stream, indent=2)
+          PY
       - name: Start an isolated local Postgres stack
         id: start-stack
         run: |
@@ -107,7 +118,7 @@ jobs:
           supabase migration list
       - name: Verify migrated schema, security flags, indexes and empty baseline
         env:
-          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54330/postgres
         run: python -m scripts.verify_m2_migration assert-schema
 
       - name: Stop local Supabase stack

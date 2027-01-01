@@ -43,6 +43,17 @@ jobs:
         id: setup-cli
         with:
           version: "3.8.0"
+      - name: Select isolated local PostgreSQL port
+        run: |
+          python - <<'PY'
+          import json
+          path = "supabase/config.jsonc"
+          with open(path, encoding="utf-8") as stream:
+              config = json.load(stream)
+          config.setdefault("db", {})["port"] = 54339
+          with open(path, "w", encoding="utf-8") as stream:
+              json.dump(config, stream, indent=2)
+          PY
       - name: Start isolated local Supabase stack
         run: |
           supabase start -x gotrue,imgproxy,realtime,storage-api,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
@@ -52,11 +63,11 @@ jobs:
           supabase migration list
       - name: Verify M7 roles, RLS, worker grants and migration ledger
         env:
-          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54339/postgres
         run: python -m scripts.verify_m2_migration assert-schema
       - name: Run M7 lifecycle, email and observability tests
         env:
-          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54339/postgres
         run: pytest -q tests/test_m7_lifecycle.py tests/test_m7_email_worker.py tests/test_m7_observability.py
       - name: Stop local Supabase stack
         if: always() && steps.setup-cli.outcome == 'success'
