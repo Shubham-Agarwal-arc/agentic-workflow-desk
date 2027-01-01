@@ -21,6 +21,7 @@ import sys
 import time
 import uuid
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlparse
@@ -184,7 +185,7 @@ async def run_benchmark(args: argparse.Namespace) -> dict:
             return SimpleNamespace(key=public_key)
 
     m3_api.close_pool()
-    m3_api._jwks_client = lambda _url: LocalTestJWKS()
+    m3_api._jwks_client = lru_cache(maxsize=4)(lambda _url: LocalTestJWKS())
 
     org_path = f"/v1/orgs/{org_id}"
     latencies: dict[str, list[float]] = {"list": [], "detail": [], "create": [], "me": []}
