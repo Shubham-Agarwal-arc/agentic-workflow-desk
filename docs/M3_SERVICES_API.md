@@ -13,7 +13,7 @@
   - Requester: close own open ticket; reopen own resolved ticket within 14 days.
 - Added role checks for agent queue access, internal notes, assignment and priority changes.
 - Added transaction-scoped idempotency for workspace, invitation, ticket and comment creates/acceptance. Canonical request hashes are stored with results; a key reused for another body returns 409; expired keys can be reused.
-- Added M3 migrations 20270101000300_m3_service_primitives.sql, 20270101000400_m3_user_idempotency.sql and 20270101000500_m3_revoke_browser_idempotency_grants.sql:
+- Added M3 migrations 20270101000300 through 20270101000700 for service primitives, user idempotency, browser-grant revocation, global token budget and invitation email cancellation:
   - race-safe organization ticket-number allocation through a narrow SECURITY DEFINER function;
   - organization-scoped email lookup that does not grant app_api direct access to auth.users;
   - current-user membership listing for GET /v1/me;
@@ -25,7 +25,7 @@
   - serialized three-workspace owner quota;
   - explicit browser-role privilege revocation on the new idempotency table.
 - Added transactional audit events for ticket create/update/comment and not-found ticket lookups.
-- Added transactional outbox entries for ticket creation, status changes and public agent comments. Email delivery itself remains a later worker milestone.
+- Added transactional outbox entries for ticket creation, status changes, public agent comments and invitations. Accepted or revoked invitations cancel any unsent invitation outbox entry. Email delivery itself remains a later worker milestone.
 - Added strict Pydantic request models and generic request-ID error envelopes for the routes currently mounted.
 - Added optional asymmetric Supabase JWKS verification. Remote Auth /auth/v1/user validation remains the default until the project's signing-key type is confirmed; do not switch to JWKS mode based on assumption.
 - Mounted GET /v1/me; POST /v1/orgs; invitation create/list/revoke/accept; member list/update/suspend and owner transfer; audit and usage reads; conversation create/list/read/delete and user-message persistence; ticket create/list/read/update and comments.
