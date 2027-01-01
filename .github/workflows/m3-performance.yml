@@ -74,6 +74,7 @@ jobs:
         run: |
           python benchmarks/benchmark_m3_api.py \
             --concurrency "${{ github.event.inputs.concurrency || '25' }}" \
+            --pool-size 25 \
             --list-requests "${{ github.event.inputs.list_requests || '250' }}" \
             --seed-tickets 500 \
             --max-p95-ms 500 \
