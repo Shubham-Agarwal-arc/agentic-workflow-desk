@@ -353,7 +353,7 @@ class KnowledgeBaseService:
             conn.execute(
                 """INSERT INTO public.kb_document_versions
                    (org_id, document_id, version, title, checksum, status, created_by)
-                   VALUES (%s, %s, %s, %s, %s, 'published', %s)""",
+                   VALUES (%s, %s, %s, %s, %s, 'draft', %s)""",
                 (org_id, document_id, version, source["title"], source["checksum"], user_id),
             )
             conn.execute(
