@@ -1102,3 +1102,34 @@ def test_m3_admin_can_read_audit_and_usage_with_json_safe_dates(tenant_db):
         assert audit
         assert usage
         assert isinstance(usage[0]["day"], str)
+
+
+
+@pytest.mark.m3_services
+def test_m3_global_daily_token_budget_reservations_are_atomic(tenant_db):
+    from src.m3_services import GlobalTokenBudgetService, ServiceError
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=2, timeout=5, sslmode="disable"
+    ) as pool:
+        service = GlobalTokenBudgetService(pool)
+        reservation = service.reserve(
+            ids["requester"], ids["org_a"], daily_budget=100, reserved_tokens=80,
+        )
+        with pytest.raises(ServiceError) as error:
+            service.reserve(
+                ids["agent"], ids["org_a"], daily_budget=100, reserved_tokens=80,
+            )
+        assert error.value.status == 429
+        service.settle(
+            ids["requester"], ids["org_a"], reservation, actual_tokens=60,
+        )
+
+    with psycopg.connect(tenant_db["admin_url"], row_factory=dict_row) as admin:
+        usage = admin.execute(
+            """SELECT reserved_tokens, actual_tokens
+               FROM public.platform_daily_usage WHERE day = current_date"""
+        ).fetchone()
+        assert usage == {"reserved_tokens": 0, "actual_tokens": 60}
