@@ -75,3 +75,5 @@ jobs:
 # Acceptance rerun includes workspace and invitation service coverage.
 
 # Final acceptance rerun: eight migrations, admin/conversation APIs, and global token budget.
+
+# Final rerun includes all M3 service/API routes and eight forward migrations.
