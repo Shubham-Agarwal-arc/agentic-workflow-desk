@@ -507,7 +507,7 @@ For each task performed, append:
 
 - Added forward-only migration `20270101001200_m7_data_lifecycle.sql` with an RLS-protected lifecycle request table and a separate non-superuser, non-BYPASSRLS `app_worker` role.
 - Added an admin/owner-authorized organization export endpoint. Invitation token hashes and vector embeddings are excluded; the synchronous export is capped at 100,000 rows and returns an explicit 413 rather than silently truncating.
-- Added user account-deletion requests with a seven-day cancellation window. Active organization owners must transfer ownership or schedule organization deletion first.
+- Added user account-deletion requests with a seven-day cancellation window; the forward-only migration makes historical ticket requester IDs nullable so deleting a user preserves ticket records while anonymizing the requester. Active organization owners must transfer ownership or schedule organization deletion first.
 - Added owner-only organization deletion with exact-name confirmation, a seven-day grace period, immediate soft deletion to stop workspace access, and cancellation before processing.
 - Added worker functions for 90-day inactive-conversation and one-year audit retention, plus due organization hard deletion. Added a separate worker entry point for Supabase Auth Admin account deletion; credentials and scheduler are not configured by code.
 - Added `tests/test_m7_lifecycle.py`, `.github/workflows/m7-lifecycle.yml`, `docs/M7_OPERATIONS.md`, and M7 environment placeholders.
