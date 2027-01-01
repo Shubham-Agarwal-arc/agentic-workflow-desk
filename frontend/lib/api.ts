@@ -43,7 +43,6 @@ export async function apiRequest<T>(path: string, options: ApiOptions): Promise<
   headers.set("Accept", "application/json");
   headers.set("Authorization", `Bearer ${options.accessToken}`);
   if (options.body !== undefined) headers.set("Content-Type", "application/json");
-  if (options.orgId) headers.set("X-AWD-Organization", options.orgId);
   if (options.idempotencyKey) headers.set("Idempotency-Key", options.idempotencyKey);
 
   let response: Response;
