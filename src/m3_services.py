@@ -510,3 +510,275 @@ class InvitationService:
             result = {"org_id": str(org_id), "status": "accepted"}
             _user_idempotency_finish(conn, user_id, idempotency_key, digest, result)
             return result
+
+
+class OrganizationAdminService:
+    def __init__(self, pool: TenantConnectionPool):
+        self.pool = pool
+
+    def list_members(self, user_id: UUID, org_id: UUID) -> list[dict[str, Any]]:
+        with self.pool.transaction(user_id, org_id) as conn:
+            role = _membership(conn, user_id, org_id)
+            _require_role(role, "admin")
+            rows = conn.execute(
+                """SELECT m.user_id, m.role, m.status, m.created_at, m.updated_at,
+                          app.email_for_user(m.user_id) AS email
+                   FROM public.memberships AS m
+                   WHERE m.org_id = %s
+                   ORDER BY m.created_at, m.user_id""",
+                (org_id,),
+            ).fetchall()
+            return [_json(row) for row in rows]
+
+    def update_member(self, user_id: UUID, org_id: UUID, member_id: UUID, *,
+                      role: str | None = None, status: str | None = None,
+                      request_id: str | None = None) -> dict[str, Any]:
+        if role is not None and role not in {"requester", "agent", "admin", "owner"}:
+            raise ServiceError("validation_error", "Invalid member role.")
+        if status is not None and status not in {"active", "suspended"}:
+            raise ServiceError("validation_error", "Invalid membership status.")
+        if role is None and status is None:
+            raise ServiceError("validation_error", "At least one membership field must change.")
+        with self.pool.transaction(user_id, org_id) as conn:
+            actor_role = _membership(conn, user_id, org_id)
+            _require_role(actor_role, "admin")
+            target = conn.execute(
+                """SELECT user_id, role, status FROM public.memberships
+                   WHERE org_id = %s AND user_id = %s FOR UPDATE""",
+                (org_id, member_id),
+            ).fetchone()
+            if target is None:
+                raise ServiceError("not_found", "Member not found.", 404)
+            if target["role"] == "owner" and actor_role != "owner":
+                raise ServiceError("forbidden", "Only an owner can change an owner's membership.", 403)
+            if role == "owner" and actor_role != "owner":
+                raise ServiceError("forbidden", "Only an owner can grant ownership.", 403)
+            updated = conn.execute(
+                """UPDATE public.memberships
+                   SET role = COALESCE(%s, role), status = COALESCE(%s, status),
+                       updated_at = now()
+                   WHERE org_id = %s AND user_id = %s
+                   RETURNING user_id, role, status, created_at, updated_at""",
+                (role, status, org_id, member_id),
+            ).fetchone()
+            _audit(conn, org_id, user_id, "membership.updated", "membership", str(member_id), request_id)
+            return _json(updated)
+
+    def remove_member(self, user_id: UUID, org_id: UUID, member_id: UUID, *,
+                      request_id: str | None = None) -> None:
+        with self.pool.transaction(user_id, org_id) as conn:
+            actor_role = _membership(conn, user_id, org_id)
+            _require_role(actor_role, "admin")
+            target = conn.execute(
+                "SELECT role FROM public.memberships WHERE org_id = %s AND user_id = %s FOR UPDATE",
+                (org_id, member_id),
+            ).fetchone()
+            if target is None:
+                raise ServiceError("not_found", "Member not found.", 404)
+            if target["role"] == "owner" and actor_role != "owner":
+                raise ServiceError("forbidden", "Only an owner can remove an owner.", 403)
+            try:
+                conn.execute(
+                    "DELETE FROM public.memberships WHERE org_id = %s AND user_id = %s",
+                    (org_id, member_id),
+                )
+            except Exception as error:
+                if getattr(error, "sqlstate", None) == "23514":
+                    raise ServiceError("last_owner", "An organization must retain an active owner.", 409) from error
+                raise
+            _audit(conn, org_id, user_id, "membership.removed", "membership", str(member_id), request_id)
+
+    def transfer_owner(self, user_id: UUID, org_id: UUID, new_owner_id: UUID, *,
+                       request_id: str | None = None) -> None:
+        with self.pool.transaction(user_id, org_id) as conn:
+            actor_role = _membership(conn, user_id, org_id)
+            if actor_role != "owner":
+                raise ServiceError("forbidden", "Only the current owner can transfer ownership.", 403)
+            target = conn.execute(
+                """SELECT role, status FROM public.memberships
+                   WHERE org_id = %s AND user_id = %s FOR UPDATE""",
+                (org_id, new_owner_id),
+            ).fetchone()
+            if target is None or target["status"] != "active":
+                raise ServiceError("invalid_owner", "The new owner must be an active member.", 422)
+            if new_owner_id == user_id:
+                return
+            conn.execute(
+                """UPDATE public.memberships SET role = 'owner', updated_at = now()
+                   WHERE org_id = %s AND user_id = %s""",
+                (org_id, new_owner_id),
+            )
+            conn.execute(
+                """UPDATE public.memberships SET role = 'admin', updated_at = now()
+                   WHERE org_id = %s AND user_id = %s""",
+                (org_id, user_id),
+            )
+            _audit(conn, org_id, user_id, "organization.owner_transferred", "membership", str(new_owner_id), request_id)
+
+    def list_invitations(self, user_id: UUID, org_id: UUID) -> list[dict[str, Any]]:
+        with self.pool.transaction(user_id, org_id) as conn:
+            _require_role(_membership(conn, user_id, org_id), "admin")
+            rows = conn.execute(
+                """SELECT id, email, role, expires_at, accepted_at, created_at
+                   FROM public.invitations WHERE org_id = %s
+                   ORDER BY created_at DESC LIMIT 100""",
+                (org_id,),
+            ).fetchall()
+            return [_json(row) for row in rows]
+
+    def revoke_invitation(self, user_id: UUID, org_id: UUID, invitation_id: UUID, *,
+                          request_id: str | None = None) -> None:
+        with self.pool.transaction(user_id, org_id) as conn:
+            _require_role(_membership(conn, user_id, org_id), "admin")
+            row = conn.execute(
+                """DELETE FROM public.invitations
+                   WHERE org_id = %s AND id = %s AND accepted_at IS NULL
+                   RETURNING id""",
+                (org_id, invitation_id),
+            ).fetchone()
+            if row is None:
+                raise ServiceError("not_found", "Invitation not found.", 404)
+            _audit(conn, org_id, user_id, "invitation.revoked", "invitation", str(invitation_id), request_id)
+
+    def list_audit(self, user_id: UUID, org_id: UUID, *, limit: int = 50) -> list[dict[str, Any]]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ServiceError("validation_error", "limit must be between 1 and 100.")
+        with self.pool.transaction(user_id, org_id) as conn:
+            _require_role(_membership(conn, user_id, org_id), "admin")
+            rows = conn.execute(
+                """SELECT id, actor_id, action, target_type, target_id, outcome,
+                          request_id, metadata, created_at
+                   FROM public.audit_events WHERE org_id = %s
+                   ORDER BY created_at DESC, id DESC LIMIT %s""",
+                (org_id, limit),
+            ).fetchall()
+            return [_json(row) for row in rows]
+
+    def usage(self, user_id: UUID, org_id: UUID, *, days: int = 30) -> list[dict[str, Any]]:
+        if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= 90:
+            raise ServiceError("validation_error", "days must be between 1 and 90.")
+        with self.pool.transaction(user_id, org_id) as conn:
+            _require_role(_membership(conn, user_id, org_id), "admin")
+            rows = conn.execute(
+                """SELECT day, sum(requests) AS requests,
+                          sum(input_tokens) AS input_tokens,
+                          sum(output_tokens) AS output_tokens
+                   FROM public.usage_daily
+                   WHERE org_id = %s AND day >= current_date - (%s - 1)
+                   GROUP BY day ORDER BY day DESC""",
+                (org_id, days),
+            ).fetchall()
+            return [_json(row) for row in rows]
+
+
+class ConversationService:
+    def __init__(self, pool: TenantConnectionPool):
+        self.pool = pool
+
+    def create(self, user_id: UUID, org_id: UUID, *, title: str,
+               idempotency_key: str, request_id: str | None = None) -> dict[str, Any]:
+        title = title.strip() if isinstance(title, str) else ""
+        if not 1 <= len(title) <= 200:
+            raise ServiceError("validation_error", "Conversation title must be 1 to 200 characters.")
+        with self.pool.transaction(user_id, org_id) as conn:
+            _membership(conn, user_id, org_id)
+            request = {"title": title}
+            digest, replay = _idempotency_begin(conn, org_id, user_id, idempotency_key, request)
+            if replay is not None:
+                return replay
+            row = conn.execute(
+                """INSERT INTO public.conversations(org_id, user_id, title)
+                   VALUES (%s, %s, %s)
+                   RETURNING id, title, created_at, updated_at""",
+                (org_id, user_id, title),
+            ).fetchone()
+            result = _json(row)
+            _audit(conn, org_id, user_id, "conversation.created", "conversation", str(row["id"]), request_id)
+            _idempotency_finish(conn, org_id, user_id, idempotency_key, digest, result)
+            return result
+
+    def list(self, user_id: UUID, org_id: UUID, *, limit: int = 50) -> list[dict[str, Any]]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ServiceError("validation_error", "limit must be between 1 and 100.")
+        with self.pool.transaction(user_id, org_id) as conn:
+            role = _membership(conn, user_id, org_id)
+            rows = conn.execute(
+                """SELECT id, user_id, title, created_at, updated_at
+                   FROM public.conversations
+                   WHERE org_id = %s AND deleted_at IS NULL
+                     AND (%s = false OR user_id = %s)
+                   ORDER BY updated_at DESC, id DESC LIMIT %s""",
+                (org_id, role == "requester", user_id, limit),
+            ).fetchall()
+            return [_json(row) for row in rows]
+
+    def get(self, user_id: UUID, org_id: UUID, conversation_id: UUID) -> dict[str, Any]:
+        with self.pool.transaction(user_id, org_id) as conn:
+            _membership(conn, user_id, org_id)
+            row = conn.execute(
+                """SELECT id, user_id, title, created_at, updated_at
+                   FROM public.conversations
+                   WHERE org_id = %s AND id = %s AND deleted_at IS NULL""",
+                (org_id, conversation_id),
+            ).fetchone()
+            if row is None:
+                raise ServiceError("not_found", "Conversation not found.", 404)
+            messages = conn.execute(
+                """SELECT id, role, content, citations, created_at
+                   FROM public.messages
+                   WHERE org_id = %s AND conversation_id = %s
+                   ORDER BY created_at, id""",
+                (org_id, conversation_id),
+            ).fetchall()
+            result = _json(row)
+            result["messages"] = [_json(item) for item in messages]
+            return result
+
+    def add_user_message(self, user_id: UUID, org_id: UUID, conversation_id: UUID, *,
+                         content: str, idempotency_key: str,
+                         request_id: str | None = None) -> dict[str, Any]:
+        content = content.strip() if isinstance(content, str) else ""
+        if not 1 <= len(content) <= 4000:
+            raise ServiceError("validation_error", "Message must be 1 to 4000 characters.")
+        with self.pool.transaction(user_id, org_id) as conn:
+            _membership(conn, user_id, org_id)
+            request = {"conversation_id": str(conversation_id), "content": content}
+            digest, replay = _idempotency_begin(conn, org_id, user_id, idempotency_key, request)
+            if replay is not None:
+                return replay
+            conversation = conn.execute(
+                """SELECT id FROM public.conversations
+                   WHERE org_id = %s AND id = %s AND user_id = %s AND deleted_at IS NULL
+                   FOR UPDATE""",
+                (org_id, conversation_id, user_id),
+            ).fetchone()
+            if conversation is None:
+                raise ServiceError("not_found", "Conversation not found.", 404)
+            row = conn.execute(
+                """INSERT INTO public.messages(org_id, conversation_id, user_id, role, content)
+                   VALUES (%s, %s, %s, 'user', %s)
+                   RETURNING id, role, content, created_at""",
+                (org_id, conversation_id, user_id, content),
+            ).fetchone()
+            conn.execute(
+                "UPDATE public.conversations SET updated_at = now() WHERE org_id = %s AND id = %s",
+                (org_id, conversation_id),
+            )
+            result = _json(row)
+            _audit(conn, org_id, user_id, "conversation.message.created", "conversation", str(conversation_id), request_id)
+            _idempotency_finish(conn, org_id, user_id, idempotency_key, digest, result)
+            return result
+
+    def delete(self, user_id: UUID, org_id: UUID, conversation_id: UUID, *,
+               request_id: str | None = None) -> None:
+        with self.pool.transaction(user_id, org_id) as conn:
+            _membership(conn, user_id, org_id)
+            row = conn.execute(
+                """DELETE FROM public.conversations
+                   WHERE org_id = %s AND id = %s AND user_id = %s
+                   RETURNING id""",
+                (org_id, conversation_id, user_id),
+            ).fetchone()
+            if row is None:
+                raise ServiceError("not_found", "Conversation not found.", 404)
+            _audit(conn, org_id, user_id, "conversation.deleted", "conversation", str(conversation_id), request_id)
