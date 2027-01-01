@@ -514,3 +514,14 @@ For each task performed, append:
 - CI run for the initial M3 workflow was queued as run 53083705918. Later source/test changes were committed after that run was queued; inspect the latest branch-head run before using it as acceptance evidence.
 - No hosted database migration, production/preview deployment, hosted configuration change, or merge to main was performed.
 - **Next exact action:** inspect M3 workflow output on the latest branch head, fix failures without weakening controls, then add the remaining M3 route/service workflows and role/concurrency acceptance tests before closing M3.
+
+
+### 2027-01-01 — M3 workspace/invitation slice and CI isolation hardening
+
+- Extended M3 with idempotent workspace creation, serialized three-owner-workspace quota, invitation creation, seven-day token expiry, SHA-256 token-hash storage, email-bound single-use invitation acceptance, and an invitation email-outbox record. Added user-scoped idempotency storage for pre-membership flows.
+- Added migration 20270101000400_m3_user_idempotency.sql and 20270101000500_m3_revoke_browser_idempotency_grants.sql. The latter explicitly revokes browser-role access to the new idempotency table.
+- Added API routes POST /v1/orgs, POST /v1/invitations/accept, and POST /v1/orgs/{org_id}/invitations.
+- Added PostgreSQL acceptance coverage for workspace idempotency, invitation acceptance, agent assignment, requester close/reopen permissions, concurrent duplicate ticket creates, persistent quota buckets, and denied ticket-read audit records.
+- Important CI isolation correction: M2 must test only its own migration, while M3 tests the full seven-migration chain. The M2 workflow now moves M3 migrations aside for its legacy-empty preflight and excludes tests marked m3_services. The schema verifier now supports both the isolated four-migration M2 state and the full seven-migration M3 state. M1 isolates all M3 migrations.
+- The first M3 CI attempt failed before database startup because requirements.supabase.txt contained literal escaped newline characters. This was corrected to real line breaks. No database or test had run in that failed attempt.
+- M3 remains **in progress**: invitation revocation/list, member/role management, conversation CRUD, remaining ticket/comment reads, full role × route matrix, all-create idempotency, global token budget/kill switch, edge/Auth rate controls, and full CI acceptance remain open.
