@@ -236,7 +236,8 @@ class KnowledgeBaseService:
             _idempotency_finish(conn, org_id, user_id, idempotency_key, digest, result)
             return result
 
-    def list_documents(self, user_id: UUID, org_id: UUID, *, limit: int = 50) -> list[dict[str, Any]]:
+    def list_documents(self, user_id: UUID, org_id: UUID, *, cursor: UUID | None = None,
+                       limit: int = 50) -> list[dict[str, Any]]:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
             raise ServiceError("validation_error", "limit must be between 1 and 100.", 422)
         with self.pool.transaction(user_id, org_id) as conn:
@@ -250,9 +251,9 @@ class KnowledgeBaseService:
                      WHERE org_id = d.org_id AND document_id = d.id
                      ORDER BY version DESC LIMIT 1
                    ) v ON true
-                   WHERE d.org_id = %s
-                   ORDER BY d.updated_at DESC, d.id DESC LIMIT %s""",
-                (org_id, limit),
+                   WHERE d.org_id = %s AND (%s::uuid IS NULL OR d.id < %s)
+                   ORDER BY d.id DESC LIMIT %s""",
+                (org_id, cursor, cursor, limit + 1),
             ).fetchall()
             return [_json(row) for row in rows]
 
@@ -345,12 +346,18 @@ class KnowledgeBaseService:
             return {"id": str(document_id), "version": version, "title": row["title"], "status": "published"}
 
     def rollback(self, user_id: UUID, org_id: UUID, document_id: UUID, target_version: int,
-                 *, request_id: str | None = None) -> dict[str, Any]:
+                 *, idempotency_key: str, request_id: str | None = None) -> dict[str, Any]:
         if isinstance(target_version, bool) or not isinstance(target_version, int) or target_version < 1:
             raise ServiceError("validation_error", "version must be positive.", 422)
         with self.pool.transaction(user_id, org_id) as conn:
             role = _membership(conn, user_id, org_id)
             _require_role(role, "admin")
+            digest, replay = _idempotency_begin(
+                conn, org_id, user_id, idempotency_key,
+                {"document_id": str(document_id), "rollback_to": target_version},
+            )
+            if replay is not None:
+                return replay
             document = conn.execute(
                 "SELECT id FROM public.kb_documents WHERE org_id = %s AND id = %s FOR UPDATE",
                 (org_id, document_id),
@@ -399,8 +406,10 @@ class KnowledgeBaseService:
             )
             _audit(conn, org_id, user_id, "kb.document.rolled_back", "kb_document",
                    f"{document_id}:{target_version}->{version}", request_id)
-            return {"id": str(document_id), "version": version,
-                    "restored_from": target_version, "title": source["title"], "status": "published"}
+            result = {"id": str(document_id), "version": version,
+                      "restored_from": target_version, "title": source["title"], "status": "published"}
+            _idempotency_finish(conn, org_id, user_id, idempotency_key, digest, result)
+            return result
 
     def get_citation(self, user_id: UUID, org_id: UUID, chunk_id: UUID) -> dict[str, Any]:
         """Return one exact passage only when it belongs to the active published KB."""
