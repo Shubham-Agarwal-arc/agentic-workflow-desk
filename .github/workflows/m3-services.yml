@@ -84,3 +84,4 @@ jobs:
 # Final rerun: membership audit trigger and full ten-migration M3 chain.
 
 # Acceptance rerun: pagination validation and historical migration isolation fixes.
+# Acceptance rerun: scoped staff assignee validation and corrected quota/cross-tenant fixtures.
