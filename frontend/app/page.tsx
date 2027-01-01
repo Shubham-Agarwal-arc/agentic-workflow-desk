@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { ApiError, apiRequest, newIdempotencyKey } from "@/lib/api";
+import WorkspacePanels from "./WorkspacePanels";
 import { supabase } from "@/lib/supabase";
 
 type Membership = {
@@ -46,6 +47,7 @@ export default function Home() {
   const [confirmingAction, setConfirmingAction] = useState("");
   const [passages, setPassages] = useState<Record<string, CitationPassage>>({});
   const [loadingCitation, setLoadingCitation] = useState("");
+  const [activeView, setActiveView] = useState<"assistant" | "tickets" | "queue" | "knowledge" | "admin" | "account">("assistant");
   const apiConfigured = Boolean(process.env.NEXT_PUBLIC_API_URL);
   const activeMembership = memberships.find((item) => item.org_id === selectedOrgId)
     ?? memberships.find((item) => item.status === "active");
@@ -275,10 +277,18 @@ export default function Home() {
       <div className="brand"><div className="mark small">WD</div><div><b>Workflow Desk</b><small>AI SUPPORT WORKSPACE</small></div></div>
       <label className="side-label" htmlFor="workspace-switcher">WORKSPACE</label>
       <select id="workspace-switcher" className="workspace-switcher" value={activeMembership.org_id}
-        onChange={(event) => { setSelectedOrgId(event.target.value); setConversations([]); setConversationId(""); setMessages([]); setPendingActions([]); setPassages({}); }}>
+        onChange={(event) => { setSelectedOrgId(event.target.value); setActiveView("assistant"); setConversations([]); setConversationId(""); setMessages([]); setPendingActions([]); setPassages({}); }}>
         {memberships.map((item) => <option key={item.org_id} value={item.org_id}>{item.name}</option>)}
       </select>
-      <div className="side-label nav-heading">YOUR DESK</div><div className="nav-item active" aria-current="page"><span>✳</span> Assistant</div>
+      <div className="side-label nav-heading">YOUR DESK</div>
+      <nav aria-label="Workspace navigation" className="workspace-nav">
+        <button aria-current={activeView==="assistant"?"page":undefined} onClick={()=>setActiveView("assistant")}>✳ Assistant</button>
+        <button aria-current={activeView==="tickets"?"page":undefined} onClick={()=>setActiveView("tickets")}>▤ Tickets</button>
+        {activeMembership.role!=="requester"&&<button aria-current={activeView==="queue"?"page":undefined} onClick={()=>setActiveView("queue")}>◷ Agent queue</button>}
+        <button aria-current={activeView==="knowledge"?"page":undefined} onClick={()=>setActiveView("knowledge")}>⌕ Knowledge</button>
+        {(activeMembership.role==="admin"||activeMembership.role==="owner")&&<button aria-current={activeView==="admin"?"page":undefined} onClick={()=>setActiveView("admin")}>⚙ Admin</button>}
+        <button aria-current={activeView==="account"?"page":undefined} onClick={()=>setActiveView("account")}>◎ Account</button>
+      </nav>
       <div className="history-head"><span className="side-label">RECENT CONVERSATIONS</span><button className="new-chat" onClick={startConversation} disabled={busy}>+ New</button></div>
       <div className="history-list">
         {historyLoading && conversations.length === 0 ? <p className="history-empty">Loading history…</p> :
@@ -291,6 +301,15 @@ export default function Home() {
         <button className="signout" onClick={signOut}>Sign out</button></div>
     </aside>
     <section className="main-panel">
+      <nav aria-label="Workspace navigation" className="workspace-mobile-nav">
+        <button aria-current={activeView==="assistant"?"page":undefined} onClick={()=>setActiveView("assistant")}>Assistant</button>
+        <button aria-current={activeView==="tickets"?"page":undefined} onClick={()=>setActiveView("tickets")}>Tickets</button>
+        {activeMembership.role!=="requester"&&<button aria-current={activeView==="queue"?"page":undefined} onClick={()=>setActiveView("queue")}>Agent queue</button>}
+        <button aria-current={activeView==="knowledge"?"page":undefined} onClick={()=>setActiveView("knowledge")}>Knowledge</button>
+        {(activeMembership.role==="admin"||activeMembership.role==="owner")&&<button aria-current={activeView==="admin"?"page":undefined} onClick={()=>setActiveView("admin")}>Admin</button>}
+        <button aria-current={activeView==="account"?"page":undefined} onClick={()=>setActiveView("account")}>Account</button>
+      </nav>
+      {activeView==="assistant"?<>
       <header className="topbar"><div><p className="eyebrow">{activeMembership.name.toUpperCase()} / ASSISTANT</p><h2>How can I help today?</h2></div>
         <div className="status"><i /> API connected</div></header>
       <div className="conversation">
@@ -326,6 +345,9 @@ export default function Home() {
           <button type="submit" disabled={!prompt.trim() || busy}>{busy ? "Working…" : "Send"} <span>↑</span></button></div>
       </form>
       {notice && <p className="toast" role="status">{notice}</p>}
+      </>:<WorkspacePanels view={activeView} accessToken={session.access_token} orgId={activeMembership.org_id}
+        role={activeMembership.role} userId={session.user.id} email={session.user.email} workspaceName={activeMembership.name}
+        onNotice={setNotice} onSignOut={signOut}/>}
     </section>
   </main>;
 }

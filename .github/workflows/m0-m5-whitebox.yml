@@ -1,4 +1,4 @@
-name: M0-M5 Full White-Box Acceptance
+name: M0-M6 Full White-Box and Black-Box Acceptance
 # Full-chain acceptance rerun trigger.
 
 on:
@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   full-stack-whitebox:
-    name: Full M0-M5 white-box, integration, migration and frontend acceptance
+    name: Full M0-M6 white-box, black-box, integration and migration acceptance
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -63,6 +63,10 @@ jobs:
         working-directory: frontend
         run: npm install --no-audit --no-fund --prefer-offline
 
+      - name: Install Playwright Chromium (M6)
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
       - name: Frontend lint and type-check (M0)
         working-directory: frontend
         env:
@@ -78,6 +82,15 @@ jobs:
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
           NEXT_PUBLIC_API_URL: https://api.example.com
         run: npm run build
+
+      - name: M6 black-box requester, agent and admin journeys W1-W8
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+          NEXT_PUBLIC_API_URL: https://api.example.com
+          CI: "true"
+        run: npm run test:e2e
 
       - uses: supabase/setup-cli@v3
         id: setup-cli
@@ -98,6 +111,9 @@ jobs:
         env:
           AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
         run: python -m scripts.verify_m2_migration assert-schema
+
+      - name: Run M0-M6 white-box security and API contract tests
+        run: pytest -q tests/test_m0_m6_whitebox.py
 
       - name: Run final-schema backend tests (M2-M5) and non-database regressions
         env:
