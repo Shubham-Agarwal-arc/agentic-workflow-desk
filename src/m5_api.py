@@ -96,6 +96,23 @@ async def get_document(request: StarletteRequest) -> JSONResponse:
         return _error(ServiceError("internal_error", "Request could not be completed.", 503), request_id)
 
 
+async def get_citation(request: StarletteRequest) -> JSONResponse:
+    from src import m3_api
+    request_id = m3_api._request_id(request)
+    try:
+        user_id = await run_in_threadpool(m3_api._verified_subject, request)
+        org_id = m3_api._org_id(request)
+        chunk_id = m3_api._path_uuid(request, "chunk_id", "Citation not found.")
+        result = await run_in_threadpool(
+            knowledge().get_citation, user_id, org_id, chunk_id
+        )
+        return JSONResponse(result)
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 503), request_id)
+
+
 async def update_document(request: StarletteRequest) -> JSONResponse:
     from src import m3_api
     request_id = m3_api._request_id(request)
