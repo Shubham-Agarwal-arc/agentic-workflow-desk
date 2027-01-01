@@ -1,0 +1,67 @@
+name: M5 knowledge and retrieval acceptance
+
+on:
+  push:
+    branches: ["product/**"]
+    paths:
+      - "src/m5_knowledge.py"
+      - "src/m5_api.py"
+      - "src/web_app.py"
+      - "tests/test_m5_knowledge.py"
+      - "supabase/migrations/20270101001000_m5_kb_versions_hybrid.sql"
+      - "scripts/verify_m2_migration.py"
+      - ".github/workflows/m5-knowledge.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: M5 validation, chunking and embedding tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install hash-locked dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --require-hashes -r requirements.txt
+      - name: Run M5 unit tests
+        run: pytest -q tests/test_m5_knowledge.py
+
+  postgres:
+    name: Clean local Supabase migration and security assertions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Install local PostgreSQL verifier dependency
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.supabase.txt
+      - uses: supabase/setup-cli@v3
+        id: setup-cli
+        with:
+          version: "3.8.0"
+      - name: Start isolated local Postgres stack
+        run: |
+          supabase start -x gotrue,imgproxy,realtime,storage-api,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+      - name: Replay all migrations from empty local database
+        run: |
+          supabase db reset
+          supabase migration list
+      - name: Verify M0-M5 schema, RLS, grants and retrieval indexes
+        env:
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: python -m scripts.verify_m2_migration assert-schema
+      - name: Stop local Supabase stack
+        if: always() && steps.setup-cli.outcome == 'success'
+        run: supabase stop --no-backup
