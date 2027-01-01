@@ -584,7 +584,8 @@ class OrganizationAdminService:
                 raise ServiceError("forbidden", "Only an owner can remove an owner.", 403)
             try:
                 conn.execute(
-                    "DELETE FROM public.memberships WHERE org_id = %s AND user_id = %s",
+                    """UPDATE public.memberships SET status = 'suspended', updated_at = now()
+                       WHERE org_id = %s AND user_id = %s""",
                     (org_id, member_id),
                 )
             except Exception as error:
