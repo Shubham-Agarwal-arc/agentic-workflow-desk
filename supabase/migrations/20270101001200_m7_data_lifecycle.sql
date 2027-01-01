@@ -170,3 +170,5 @@ COMMENT ON FUNCTION app_worker.purge_expired_data() IS
   'Deletes conversations inactive for 90 days and audit events older than one year.';
 
 -- Acceptance workflows assign unique local PostgreSQL host ports to avoid cross-job collisions.
+
+-- CI runs use per-workflow project IDs and database ports to prevent Docker namespace collisions.
