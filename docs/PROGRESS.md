@@ -544,3 +544,11 @@ For each task performed, append:
 - Updated InvitationService to use the database revocation function and added regression assertions for cancellation on both acceptance and revocation.
 - Updated M1/M2 CI isolation to exclude migration 007 from their historical milestone runs; the full M3 workflow applies all nine migrations.
 - M3 remains open pending current CI results and any fixes they require. No hosted services were changed.
+
+
+### 2027-01-01 — M3 workspace/membership audit completion
+
+- Added migration 20270101000800_m3_membership_audit.sql. Workspace creation now records organization.created, and invitation acceptance records membership.joined in the same transaction as the membership insert.
+- Added acceptance assertions for both audit events.
+- The full M3 schema now contains ten forward migrations (M0–M2 chain plus six M3 migrations) and 19 application tables; M2/M1 regression workflows explicitly move all M3 migrations aside.
+- M3 acceptance is still pending the current full-chain CI run; no milestone is marked complete solely from code being committed.
