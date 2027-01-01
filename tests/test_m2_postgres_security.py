@@ -818,3 +818,36 @@ def test_m3_chat_quota_reserves_user_and_organization_buckets(tenant_db):
             "user_day": 1,
             "org_day": 1,
         }
+
+
+
+def test_m3_denied_ticket_lookup_commits_non_disclosing_audit(tenant_db):
+    from src.m3_services import ServiceError, TicketService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=2, timeout=5, sslmode="disable"
+    ) as pool:
+        service = TicketService(pool)
+        private = service.create(
+            ids["agent"], ids["org_a"],
+            title="Agent private ticket", description="Not visible to requester",
+            idempotency_key="m3-private-ticket",
+        )
+        with pytest.raises(ServiceError) as error:
+            service.get(ids["requester"], ids["org_a"], private["number"])
+        assert error.value.status == 404
+
+    with psycopg.connect(tenant_db["admin_url"], row_factory=dict_row) as admin:
+        event = admin.execute(
+            """SELECT outcome, action, target_id FROM public.audit_events
+               WHERE org_id = %s AND action = 'ticket.read' AND target_id = %s
+               ORDER BY created_at DESC LIMIT 1""",
+            (ids["org_a"], str(private["number"])),
+        ).fetchone()
+        assert event == {
+            "outcome": "denied",
+            "action": "ticket.read",
+            "target_id": str(private["number"]),
+        }
