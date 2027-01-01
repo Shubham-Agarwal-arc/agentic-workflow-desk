@@ -214,11 +214,11 @@ async def me(request: StarletteRequest) -> JSONResponse:
     try:
         user_id = await run_in_threadpool(_verified_subject, request)
         rows = await run_in_threadpool(_list_memberships, user_id)
-            memberships = [
-                {"org_id": str(row["org_id"]), "name": row["organization_name"],
-                 "slug": row["slug"], "role": row["role"], "status": row["status"]}
-                for row in rows
-            ]
+        memberships = [
+            {"org_id": str(row["org_id"]), "name": row["organization_name"],
+             "slug": row["slug"], "role": row["role"], "status": row["status"]}
+            for row in rows
+        ]
         return JSONResponse({"user_id": str(user_id), "memberships": memberships})
     except ServiceError as error:
         return _error(error, request_id)
@@ -229,7 +229,7 @@ async def me(request: StarletteRequest) -> JSONResponse:
 async def create_ticket(request: StarletteRequest) -> JSONResponse:
     request_id = _request_id(request)
     try:
-        user_id = _verified_subject(request)
+        user_id = await run_in_threadpool(_verified_subject, request)
         org_id = _org_id(request)
         payload = await _payload(request, TicketCreate)
         result = await run_in_threadpool(
@@ -248,7 +248,7 @@ async def create_ticket(request: StarletteRequest) -> JSONResponse:
 async def list_tickets(request: StarletteRequest) -> JSONResponse:
     request_id = _request_id(request)
     try:
-        user_id = _verified_subject(request)
+        user_id = await run_in_threadpool(_verified_subject, request)
         org_id = _org_id(request)
         raw_limit = request.query_params.get("limit", "50")
         raw_cursor = request.query_params.get("cursor")
@@ -275,7 +275,7 @@ async def list_tickets(request: StarletteRequest) -> JSONResponse:
 async def get_ticket(request: StarletteRequest) -> JSONResponse:
     request_id = _request_id(request)
     try:
-        user_id = _verified_subject(request)
+        user_id = await run_in_threadpool(_verified_subject, request)
         org_id = _org_id(request)
         number = int(request.path_params["number"])
         return JSONResponse(await run_in_threadpool(services().get, user_id, org_id, number))
@@ -290,7 +290,7 @@ async def get_ticket(request: StarletteRequest) -> JSONResponse:
 async def update_ticket(request: StarletteRequest) -> JSONResponse:
     request_id = _request_id(request)
     try:
-        user_id = _verified_subject(request)
+        user_id = await run_in_threadpool(_verified_subject, request)
         org_id = _org_id(request)
         number = int(request.path_params["number"])
         payload = await _payload(request, TicketPatch)
@@ -312,7 +312,7 @@ async def update_ticket(request: StarletteRequest) -> JSONResponse:
 async def create_comment(request: StarletteRequest) -> JSONResponse:
     request_id = _request_id(request)
     try:
-        user_id = _verified_subject(request)
+        user_id = await run_in_threadpool(_verified_subject, request)
         org_id = _org_id(request)
         number = int(request.path_params["number"])
         payload = await _payload(request, CommentCreate)
