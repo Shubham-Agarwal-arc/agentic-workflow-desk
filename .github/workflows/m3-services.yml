@@ -100,3 +100,5 @@ jobs:
 # Acceptance rerun: foreign-tenant fixture now preserves the single-owner invariant.
 
 # 2027-01-01: rerun full M3 acceptance on the latest product/v1 head before M4.
+
+# 2027-01-02: latest-head milestone acceptance rerun; no test selection or security controls changed.

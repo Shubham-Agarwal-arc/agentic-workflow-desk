@@ -116,3 +116,5 @@ jobs:
       - name: Stop local Supabase stack
         if: always() && steps.setup-cli.outcome == 'success'
         run: supabase stop --no-backup
+
+# 2027-01-02: latest-head milestone acceptance rerun; no test selection or security controls changed.
