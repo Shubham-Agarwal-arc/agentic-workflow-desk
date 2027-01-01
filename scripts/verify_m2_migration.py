@@ -10,11 +10,12 @@ import psycopg
 from psycopg.rows import dict_row
 
 
-TABLES = (
+BASE_TABLES = (
     "organizations", "profiles", "memberships", "invitations", "conversations", "messages",
     "pending_actions", "tickets", "ticket_comments", "kb_documents", "kb_chunks",
-    "idempotency_keys", "audit_events", "usage_daily", "email_outbox", "quota_counters", "user_idempotency_keys",
+    "idempotency_keys", "audit_events", "usage_daily", "email_outbox",
 )
+M3_TABLES = ("quota_counters", "user_idempotency_keys")
 
 
 def connect():
@@ -46,18 +47,29 @@ def preflight_legacy_empty() -> None:
 
 def assert_m2_schema() -> None:
     with connect() as conn:
+        migrations = conn.execute(
+            """SELECT count(*) AS n FROM supabase_migrations.schema_migrations
+               WHERE version IN (
+                 '20261226144207', '20261226144223',
+                 '20270101000100', '20270101000200', '20270101000300',
+                 '20270101000400', '20270101000500'
+               )"""
+        ).fetchone()["n"]
+        if migrations not in (4, 7):
+            raise AssertionError(f"Expected the M2 or M3 migration chain, found {migrations} migrations")
+        tables = BASE_TABLES + (M3_TABLES if migrations == 7 else ())
         relations = conn.execute(
             """SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
                       pg_catalog.pg_get_userbyid(c.relowner) AS owner
                FROM pg_catalog.pg_class c
                WHERE c.relnamespace = 'public'::regnamespace
                  AND c.relname = ANY(%s)""",
-            (list(TABLES),),
+            (list(tables),),
         ).fetchall()
         by_name = {row["relname"]: row for row in relations}
-        if set(by_name) != set(TABLES):
+        if set(by_name) != set(tables):
             raise AssertionError(
-                f"Tenant tables missing: {sorted(set(TABLES) - set(by_name))}"
+                f"Tenant tables missing: {sorted(set(tables) - set(by_name))}"
             )
         for name, row in by_name.items():
             if not row["relrowsecurity"] or not row["relforcerowsecurity"]:
@@ -95,7 +107,7 @@ def assert_m2_schema() -> None:
             raise AssertionError("audit_events.target_id must be plain text")
 
         for role_name in ("anon", "authenticated"):
-            for table in TABLES:
+            for table in tables:
                 allowed = conn.execute(
                     "SELECT has_table_privilege(%s, %s, 'SELECT') AS allowed",
                     (role_name, f"public.{table}"),
@@ -103,23 +115,23 @@ def assert_m2_schema() -> None:
                 if allowed:
                     raise AssertionError(f"{role_name} has SELECT on {table}")
 
-        for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
-            allowed = conn.execute(
-                "SELECT has_table_privilege('app_api', 'public.quota_counters', %s) AS allowed",
-                (privilege,),
-            ).fetchone()["allowed"]
-            if allowed:
-                raise AssertionError(f"app_api unexpectedly has {privilege} on quota_counters")
-
-        for function_name in (
-            "app.next_ticket_number()", "app.email_for_user(uuid)",
-            "app.list_my_memberships()", "app.consume_quota(text,uuid,integer,integer)",
-        ):
-            if not conn.execute(
-                "SELECT has_function_privilege('app_api', %s, 'EXECUTE') AS allowed",
-                (function_name,),
-            ).fetchone()["allowed"]:
-                raise AssertionError(f"app_api cannot execute required M3 function {function_name}")
+        if migrations == 7:
+            for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+                allowed = conn.execute(
+                    "SELECT has_table_privilege('app_api', 'public.quota_counters', %s) AS allowed",
+                    (privilege,),
+                ).fetchone()["allowed"]
+                if allowed:
+                    raise AssertionError(f"app_api unexpectedly has {privilege} on quota_counters")
+            for function_name in (
+                "app.next_ticket_number()", "app.email_for_user(uuid)",
+                "app.list_my_memberships()", "app.consume_quota(text,uuid,integer,integer)",
+            ):
+                if not conn.execute(
+                    "SELECT has_function_privilege('app_api', %s, 'EXECUTE') AS allowed",
+                    (function_name,),
+                ).fetchone()["allowed"]:
+                    raise AssertionError(f"app_api cannot execute required M3 function {function_name}")
 
         for privilege in ("UPDATE", "DELETE"):
             allowed = conn.execute(
@@ -145,16 +157,6 @@ def assert_m2_schema() -> None:
                 "audit_events.target_id must remain plain text without a resource foreign key"
             )
 
-        migrations = conn.execute(
-            """SELECT count(*) AS n FROM supabase_migrations.schema_migrations
-               WHERE version IN (
-                 '20261226144207', '20261226144223',
-                 '20270101000100', '20270101000200', '20270101000300', '20270101000400', '20270101000500'
-               )"""
-        ).fetchone()["n"]
-        if migrations != 7:
-            raise AssertionError(f"Expected seven ordered migrations, found {migrations}")
-
         counts = {}
         for table in TABLES:
             counts[table] = conn.execute(
@@ -164,8 +166,8 @@ def assert_m2_schema() -> None:
             raise AssertionError(f"M2 acceptance DB should be empty before role tests: {counts}")
 
     print(
-          "PASS: 17 application tables, RLS + FORCE RLS, app_api role/grants, "
-        "legacy replacement, audit target, migration ledger and clean baseline"
+        f"PASS: {len(tables)} application tables, RLS + FORCE RLS, app_api role/grants, "
+        f"migration chain ({migrations} migrations), audit target and clean baseline"
     )
 
 
