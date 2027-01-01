@@ -109,6 +109,7 @@ jobs:
           path = "supabase/config.jsonc"
           with open(path, encoding="utf-8") as stream:
               config = json.load(stream)
+          config["project_id"] = "awd-ci-54331"
           config.setdefault("db", {})["port"] = 54331
           with open(path, "w", encoding="utf-8") as stream:
               json.dump(config, stream, indent=2)
