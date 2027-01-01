@@ -113,3 +113,45 @@ def test_invalid_budget_does_not_reserve_or_invoke_model():
         ))
     assert budget.reservations == []
     assert model.calls == 0
+
+
+def test_in_process_read_tools_bind_identity_and_do_not_expose_identity_arguments():
+    from src.m4_agent import build_in_process_read_tools
+
+    calls = []
+
+    class TicketService:
+        def list(self, user_id, org_id, *, limit, queue):
+            calls.append(("list", user_id, org_id, limit, queue))
+            return [{"number": 7}]
+
+        def get(self, user_id, org_id, number):
+            calls.append(("get", user_id, org_id, number))
+            return {"number": number}
+
+    tools = build_in_process_read_tools(
+        TicketService(), user_id="verified-user", org_id="verified-org",
+    )
+    assert [item.name for item in tools] == ["list_my_tickets", "get_my_ticket"]
+    assert tools[0].invoke({}) == "[{'number': 7}]"
+    assert tools[1].invoke({"number": 7}) == "{'number': 7}"
+    assert calls == [
+        ("list", "verified-user", "verified-org", 20, False),
+        ("get", "verified-user", "verified-org", 7),
+    ]
+
+
+def test_in_process_read_tool_rejects_invalid_ticket_number():
+    from src.m4_agent import build_in_process_read_tools
+
+    class TicketService:
+        def get(self, *args):
+            raise AssertionError("invalid ticket number must not reach the service")
+
+        def list(self, *args, **kwargs):
+            return []
+
+    tools = build_in_process_read_tools(
+        TicketService(), user_id="verified-user", org_id="verified-org",
+    )
+    assert tools[1].invoke({"number": 0}) == "Invalid ticket number."
