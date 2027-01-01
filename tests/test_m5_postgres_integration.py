@@ -149,8 +149,16 @@ def test_m5_tenant_lifecycle_versions_citations_and_hybrid_retrieval():
         assert [item["version"] for item in published_v2["versions"]] == [2]
         assert service.get_citation(requester_a, org_a, draft_chunk)["version"] == 2
 
-        rollback = service.rollback(admin_a, org_a, doc_id(created_a), 1)
+        rollback = service.rollback(
+            admin_a, org_a, doc_id(created_a), 1,
+            idempotency_key=f"m5-rollback-a-{suffix}",
+        )
         assert rollback["version"] == 3
+        rollback_replay = service.rollback(
+            admin_a, org_a, doc_id(created_a), 1,
+            idempotency_key=f"m5-rollback-a-{suffix}",
+        )
+        assert rollback_replay["version"] == 3
         rolled_back = service.get_document(requester_a, org_a, doc_id(created_a))
         assert [item["version"] for item in rolled_back["versions"]] == [3]
         with psycopg.connect(admin_url, row_factory=dict_row) as admin:
