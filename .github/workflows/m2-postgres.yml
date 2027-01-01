@@ -93,3 +93,5 @@ jobs:
       - name: Stop local Supabase stack
         if: always() && steps.setup-cli.outcome == 'success'
         run: supabase stop --no-backup
+
+# Rerun isolated M2 baseline against the final M3 migration set.
