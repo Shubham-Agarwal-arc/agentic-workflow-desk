@@ -86,6 +86,13 @@ def services() -> TicketService:
     return TicketService(_pool())
 
 
+def close_pool() -> None:
+    if _pool.cache_info().currsize:
+        _pool().close()
+    services.cache_clear()
+    _pool.cache_clear()
+
+
 def _verified_subject(request: StarletteRequest) -> UUID:
     scheme, separator, token = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() != "bearer" or not separator or not token or len(token) > 8192:
