@@ -158,7 +158,7 @@ def assert_m2_schema() -> None:
             )
 
         counts = {}
-        for table in TABLES:
+        for table in tables:
             counts[table] = conn.execute(
                 f'SELECT count(*) AS n FROM public."{table}"'
             ).fetchone()["n"]
