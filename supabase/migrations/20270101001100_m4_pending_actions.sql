@@ -26,7 +26,7 @@ BEGIN
   END IF;
   IF p_conversation_id IS NULL OR p_payload IS NULL
      OR pg_catalog.jsonb_typeof(p_payload) <> 'object'
-     OR (p_payload - ARRAY['title', 'description', 'priority']) <> '{}'::jsonb
+     OR (p_payload - ARRAY['title', 'description', 'priority']::text[]) <> '{}'::jsonb
      OR NOT (p_payload ? 'title') OR NOT (p_payload ? 'description') THEN
     RAISE EXCEPTION 'Invalid ticket draft payload' USING ERRCODE = '22023';
   END IF;
