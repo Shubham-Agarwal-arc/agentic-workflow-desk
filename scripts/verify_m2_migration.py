@@ -152,8 +152,8 @@ def assert_m2_schema() -> None:
                  '20270101000100', '20270101000200', '20270101000300', '20270101000400', '20270101000500'
                )"""
         ).fetchone()["n"]
-        if migrations != 4:
-            raise AssertionError(f"Expected four ordered migrations, found {migrations}")
+        if migrations != 7:
+            raise AssertionError(f"Expected seven ordered migrations, found {migrations}")
 
         counts = {}
         for table in TABLES:
