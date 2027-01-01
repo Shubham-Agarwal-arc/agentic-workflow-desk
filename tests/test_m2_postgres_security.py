@@ -951,6 +951,11 @@ def test_m3_workspace_create_is_idempotent_and_uses_owner_quota(tenant_db):
                WHERE user_id = %s AND role = 'owner' AND status = 'active'""",
             (ids["new_org_user"],),
         ).fetchone()["n"] == 2
+        assert admin.execute(
+            """SELECT count(*) AS n FROM public.audit_events
+               WHERE org_id = %s AND action = 'organization.created'""",
+            (UUID(first["org_id"]),),
+        ).fetchone()["n"] == 1
 
 
 @pytest.mark.m3_services
@@ -999,6 +1004,11 @@ def test_m3_invitation_create_and_accept_are_email_bound_and_idempotent(tenant_d
             (ids["org_a"], invite["id"]),
         ).fetchone()
         assert outbox_state["cancelled_at"] is not None
+        assert admin.execute(
+            """SELECT count(*) AS n FROM public.audit_events
+               WHERE org_id = %s AND actor_id = %s AND action = 'membership.joined'""",
+            (ids["org_a"], ids["owner_b"]),
+        ).fetchone()["n"] == 1
 
 
 @pytest.mark.m3_services
