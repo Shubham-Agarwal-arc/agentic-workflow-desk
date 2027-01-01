@@ -255,17 +255,17 @@ def _error(error: ServiceError, request_id: str) -> JSONResponse:
     )
 
 
-async def _payload(request: StarletteRequest, model: type[BaseModel]):
+async def _payload(request: StarletteRequest, model: type[BaseModel], *, max_bytes: int = 65536):
     declared = request.headers.get("content-length")
     if declared:
         try:
-            if int(declared) > 65536:
+            if int(declared) > max_bytes:
                 raise ServiceError("payload_too_large", "Request body is too large.", 413)
         except ValueError as error:
             raise ServiceError("invalid_request", "Invalid content length.", 400) from error
     body = bytearray()
     async for chunk in request.stream():
-        if len(body) + len(chunk) > 65536:
+        if len(body) + len(chunk) > max_bytes:
             raise ServiceError("payload_too_large", "Request body is too large.", 413)
         body.extend(chunk)
     try:
