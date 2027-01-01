@@ -19,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request as StarletteRequest
 from starlette.responses import JSONResponse
 
-from src.m3_services import InvitationService, ServiceError, TicketService, WorkspaceService
+from src.m3_services import (\n    ConversationService, InvitationService, OrganizationAdminService,\n    ServiceError, TicketService, WorkspaceService,\n)
 from src.tenant_db import TenantConnectionPool
 
 
@@ -53,6 +53,23 @@ class InvitationCreate(StrictModel):
 
 class InvitationAccept(StrictModel):
     token: str = Field(min_length=20, max_length=256)
+
+
+class ConversationCreate(StrictModel):
+    title: str = Field(min_length=1, max_length=200)
+
+
+class MessageCreate(StrictModel):
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class MemberPatch(StrictModel):
+    role: str | None = None
+    status: str | None = None
+
+
+class OwnerTransfer(StrictModel):
+    new_owner_id: UUID
 
 
 class TicketCreate(StrictModel):
@@ -126,12 +143,24 @@ def invitations() -> InvitationService:
     return InvitationService(_pool())
 
 
+@lru_cache(maxsize=1)
+def organization_admin() -> OrganizationAdminService:
+    return OrganizationAdminService(_pool())
+
+
+@lru_cache(maxsize=1)
+def conversations() -> ConversationService:
+    return ConversationService(_pool())
+
+
 def close_pool() -> None:
     if _pool.cache_info().currsize:
         _pool().close()
     services.cache_clear()
     workspaces.cache_clear()
     invitations.cache_clear()
+    organization_admin.cache_clear()
+    conversations.cache_clear()
     _jwks_client.cache_clear()
     _pool.cache_clear()
 
@@ -310,6 +339,230 @@ async def accept_invitation(request: StarletteRequest) -> JSONResponse:
             idempotency_key=request.headers.get("idempotency-key", ""),
         )
         return JSONResponse(result)
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def list_members(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = await run_in_threadpool(_verified_subject, request)
+        org_id = _org_id(request)
+        result = await run_in_threadpool(organization_admin().list_members, user_id, org_id)
+        return JSONResponse({"items": result})
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def update_member(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = await run_in_threadpool(_verified_subject, request)
+        org_id = _org_id(request)
+        member_id = UUID(request.path_params["member_id"])
+        payload = await _payload(request, MemberPatch)
+        result = await run_in_threadpool(
+            organization_admin().update_member, user_id, org_id, member_id,
+            role=payload.role, status=payload.status, request_id=request_id,
+        )
+        return JSONResponse(result)
+    except (ValueError, TypeError):
+        return _error(ServiceError("not_found", "Member not found.", 404), request_id)
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def remove_member(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = await run_in_threadpool(_verified_subject, request)
+        org_id = _org_id(request)
+        member_id = UUID(request.path_params["member_id"])
+        await run_in_threadpool(
+            organization_admin().remove_member, user_id, org_id, member_id,
+            request_id=request_id,
+        )
+        return JSONResponse({"status": "removed"})
+    except (ValueError, TypeError):
+        return _error(ServiceError("not_found", "Member not found.", 404), request_id)
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def transfer_owner(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = await run_in_threadpool(_verified_subject, request)
+        org_id = _org_id(request)
+        payload = await _payload(request, OwnerTransfer)
+        await run_in_threadpool(
+            organization_admin().transfer_owner, user_id, org_id, payload.new_owner_id,
+            request_id=request_id,
+        )
+        return JSONResponse({"status": "transferred"})
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def list_invitations(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = await run_in_threadpool(_verified_subject, request)
+        org_id = _org_id(request)
+        result = await run_in_threadpool(organization_admin().list_invitations, user_id, org_id)
+        return JSONResponse({"items": result})
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def revoke_invitation(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = await run_in_threadpool(_verified_subject, request)
+        org_id = _org_id(request)
+        invitation_id = UUID(request.path_params["invitation_id"])
+        await run_in_threadpool(
+            organization_admin().revoke_invitation, user_id, org_id, invitation_id,
+            request_id=request_id,
+        )
+        return JSONResponse({"status": "revoked"})
+    except (ValueError, TypeError):
+        return _error(ServiceError("not_found", "Invitation not found.", 404), request_id)
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def list_audit(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = await run_in_threadpool(_verified_subject, request)
+        org_id = _org_id(request)
+        limit = int(request.query_params.get("limit", "50"))
+        result = await run_in_threadpool(organization_admin().list_audit, user_id, org_id, limit=limit)
+        return JSONResponse({"items": result})
+    except ValueError:
+        return _error(ServiceError("validation_error", "Invalid limit.", 422), request_id)
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def get_usage(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = await run_in_threadpool(_verified_subject, request)
+        org_id = _org_id(request)
+        days = int(request.query_params.get("days", "30"))
+        result = await run_in_threadpool(organization_admin().usage, user_id, org_id, days=days)
+        return JSONResponse({"items": result})
+    except ValueError:
+        return _error(ServiceError("validation_error", "Invalid days.", 422), request_id)
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def create_conversation(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = await run_in_threadpool(_verified_subject, request)
+        org_id = _org_id(request)
+        payload = await _payload(request, ConversationCreate)
+        result = await run_in_threadpool(
+            conversations().create, user_id, org_id, title=payload.title,
+            idempotency_key=request.headers.get("idempotency-key", ""),
+            request_id=request_id,
+        )
+        return JSONResponse(result, status_code=201)
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def list_conversations(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = await run_in_threadpool(_verified_subject, request)
+        org_id = _org_id(request)
+        limit = int(request.query_params.get("limit", "50"))
+        result = await run_in_threadpool(conversations().list, user_id, org_id, limit=limit)
+        return JSONResponse({"items": result})
+    except ValueError:
+        return _error(ServiceError("validation_error", "Invalid limit.", 422), request_id)
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def get_conversation(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = await run_in_threadpool(_verified_subject, request)
+        org_id = _org_id(request)
+        conversation_id = UUID(request.path_params["conversation_id"])
+        result = await run_in_threadpool(conversations().get, user_id, org_id, conversation_id)
+        return JSONResponse(result)
+    except (ValueError, TypeError):
+        return _error(ServiceError("not_found", "Conversation not found.", 404), request_id)
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def add_conversation_message(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = await run_in_threadpool(_verified_subject, request)
+        org_id = _org_id(request)
+        conversation_id = UUID(request.path_params["conversation_id"])
+        payload = await _payload(request, MessageCreate)
+        result = await run_in_threadpool(
+            conversations().add_user_message, user_id, org_id, conversation_id,
+            content=payload.content,
+            idempotency_key=request.headers.get("idempotency-key", ""),
+            request_id=request_id,
+        )
+        return JSONResponse(result, status_code=201)
+    except (ValueError, TypeError):
+        return _error(ServiceError("not_found", "Conversation not found.", 404), request_id)
+    except ServiceError as error:
+        return _error(error, request_id)
+    except Exception:
+        return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+
+async def delete_conversation(request: StarletteRequest) -> JSONResponse:
+    request_id = _request_id(request)
+    try:
+        user_id = await run_in_threadpool(_verified_subject, request)
+        org_id = _org_id(request)
+        conversation_id = UUID(request.path_params["conversation_id"])
+        await run_in_threadpool(
+            conversations().delete, user_id, org_id, conversation_id,
+            request_id=request_id,
+        )
+        return JSONResponse({"status": "deleted"})
+    except (ValueError, TypeError):
+        return _error(ServiceError("not_found", "Conversation not found.", 404), request_id)
     except ServiceError as error:
         return _error(error, request_id)
     except Exception:
