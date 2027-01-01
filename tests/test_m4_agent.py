@@ -600,5 +600,5 @@ def test_pending_action_service_lists_only_unexpired_unconsumed_actions():
         "verified-user", "verified-org", "conversation-1",
     )
     assert actions[0]["id"] == "action-1"
-    assert "consumed_at IS NULL AND expires_at > now()" in captured["sql"]
+    assert "app.list_open_pending_ticket_actions" in captured["sql"]
     assert captured["params"] == ("verified-org", "verified-user", "conversation-1")
