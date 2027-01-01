@@ -15,7 +15,7 @@ from urllib.request import Request, urlopen
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
-from starlette.requests import Request as StarletteRequest
+from starlette.concurrency import run_in_threadpool\nfrom starlette.requests import Request as StarletteRequest
 from starlette.responses import JSONResponse
 
 from src.m3_services import ServiceError, TicketService
@@ -93,6 +93,18 @@ def close_pool() -> None:
     _pool.cache_clear()
 
 
+@lru_cache(maxsize=4)
+def _jwks_client(url: str):
+    import jwt
+    from jwt import PyJWKClient
+    return PyJWKClient(url, cache_jwk_set=True, lifespan=300)
+
+
+def _list_memberships(user_id: UUID):
+    with _pool().transaction(user_id, None) as conn:
+        return conn.execute("SELECT * FROM app.list_my_memberships()").fetchall()
+
+
 def _verified_subject(request: StarletteRequest) -> UUID:
     scheme, separator, token = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() != "bearer" or not separator or not token or len(token) > 8192:
@@ -110,7 +122,7 @@ def _verified_subject(request: StarletteRequest) -> UUID:
         try:
             import jwt
             from jwt import PyJWKClient
-            signing_key = PyJWKClient(jwks_url, cache_jwk_set=True, lifespan=300).get_signing_key_from_jwt(token)
+            signing_key = _jwks_client(jwks_url).get_signing_key_from_jwt(token)
             algorithm = signing_key.key_type
             header = jwt.get_unverified_header(token)
             allowed = {"RS256", "ES256", "EdDSA"}
@@ -198,9 +210,8 @@ def _org_id(request: StarletteRequest) -> UUID:
 async def me(request: StarletteRequest) -> JSONResponse:
     request_id = _request_id(request)
     try:
-        user_id = _verified_subject(request)
-        with _pool().transaction(user_id, None) as conn:
-            rows = conn.execute("SELECT * FROM app.list_my_memberships()").fetchall()
+        user_id = await run_in_threadpool(_verified_subject, request)
+        rows = await run_in_threadpool(_list_memberships, user_id)
             memberships = [
                 {"org_id": str(row["org_id"]), "name": row["organization_name"],
                  "slug": row["slug"], "role": row["role"], "status": row["status"]}
@@ -219,9 +230,9 @@ async def create_ticket(request: StarletteRequest) -> JSONResponse:
         user_id = _verified_subject(request)
         org_id = _org_id(request)
         payload = await _payload(request, TicketCreate)
-        result = services().create(
-            user_id, org_id, title=payload.title, description=payload.description,
-            priority=payload.priority,
+        result = await run_in_threadpool(
+            services().create, user_id, org_id, title=payload.title,
+            description=payload.description, priority=payload.priority,
             idempotency_key=request.headers.get("idempotency-key", ""),
             request_id=request_id,
         )
@@ -244,8 +255,13 @@ async def list_tickets(request: StarletteRequest) -> JSONResponse:
             cursor = int(raw_cursor) if raw_cursor is not None else None
         except ValueError as error:
             raise ServiceError("validation_error", "Invalid pagination cursor or limit.", 422) from error
-        queue = request.query_params.get("queue", "false").lower() == "true"
-        items = services().list(user_id, org_id, cursor=cursor, limit=limit, queue=queue)
+        queue_value = request.query_params.get("queue", "false").lower()
+        if queue_value not in {"true", "false"}:
+            raise ServiceError("validation_error", "queue must be true or false.", 422)
+        queue = queue_value == "true"
+        items = await run_in_threadpool(
+            services().list, user_id, org_id, cursor=cursor, limit=limit, queue=queue
+        )
         next_cursor = items[-1]["number"] if len(items) == limit else None
         return JSONResponse({"items": items, "next_cursor": next_cursor})
     except ServiceError as error:
@@ -260,7 +276,7 @@ async def get_ticket(request: StarletteRequest) -> JSONResponse:
         user_id = _verified_subject(request)
         org_id = _org_id(request)
         number = int(request.path_params["number"])
-        return JSONResponse(services().get(user_id, org_id, number))
+        return JSONResponse(await run_in_threadpool(services().get, user_id, org_id, number))
     except (ValueError, TypeError):
         return _error(ServiceError("not_found", "Ticket not found.", 404), request_id)
     except ServiceError as error:
@@ -276,10 +292,11 @@ async def update_ticket(request: StarletteRequest) -> JSONResponse:
         org_id = _org_id(request)
         number = int(request.path_params["number"])
         payload = await _payload(request, TicketPatch)
-        result = services().update(
-            user_id, org_id, number, expected_version=payload.expected_version,
-            status=payload.status, priority=payload.priority,
-            assignee_id=payload.assignee_id, request_id=request_id,
+        result = await run_in_threadpool(
+            services().update, user_id, org_id, number,
+            expected_version=payload.expected_version, status=payload.status,
+            priority=payload.priority, assignee_id=payload.assignee_id,
+            request_id=request_id,
         )
         return JSONResponse(result)
     except (ValueError, TypeError):
@@ -297,8 +314,9 @@ async def create_comment(request: StarletteRequest) -> JSONResponse:
         org_id = _org_id(request)
         number = int(request.path_params["number"])
         payload = await _payload(request, CommentCreate)
-        result = services().add_comment(
-            user_id, org_id, number, body=payload.body, internal=payload.internal,
+        result = await run_in_threadpool(
+            services().add_comment, user_id, org_id, number,
+            body=payload.body, internal=payload.internal,
             idempotency_key=request.headers.get("idempotency-key", ""),
             request_id=request_id,
         )
