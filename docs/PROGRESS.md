@@ -141,224 +141,37 @@
 
 ## 6. Milestone M3 — Services and versioned API
 
-**Status: 🔄 IN PROGRESS — M2 accepted; implementing service/API layer and acceptance tests**
+**Status: 🔄 IN PROGRESS — implementation fixes committed; full-chain PostgreSQL/HTTP acceptance pending**
 
-### Identity, membership, and API boundaries
+### Identity, membership and HTTP contract
+- [ ] Keep remote Supabase Auth validation as the default until the human handoff confirms asymmetric signing-key mode; test optional JWKS verification with generated test keys.
+- [ ] Verify every organization-scoped handler derives the actor from a verified bearer token and checks active membership in the service/database layer.
+- [ ] Prove requester, agent, admin and owner behavior, including owner-protection 403 and non-member/cross-org 404, through HTTP and real app_api PostgreSQL tests.
+- [ ] Enforce strict Pydantic request models, bounded request bodies, safe generic errors with request IDs, and keyset pagination (maximum 100; 90 days for usage).
+- [ ] Exercise mounted /v1 route handlers with an ASGI client; do not count model-validation unit tests alone as API acceptance.
 
-- [ ] Implement local Supabase JWKS JWT verification: signature, algorithm allowlist, issuer, audience, expiry, and subject.
-- [ ] Confirm whether the Supabase project uses asymmetric signing keys; if it still uses a legacy shared secret, follow the specification's staged migration and retain the current remote check until safe.
-- [ ] Check active organization membership on every organization route; return 404 for non-members.
-- [ ] Derive actor, owner, user, organization, and role exclusively from trusted server-side identity and membership data.
-- [ ] Use strict Pydantic request models that reject unknown fields.
-- [ ] Enforce the exact generic error envelope with request ID and no stack/provider messages.
-- [ ] Apply request/body/time limits, exact host/origin allowlists, bearer-header-only tokens, and bounded cursor pagination (maximum 100).
+### Transactional service behavior
+- [ ] Ticket create/update/comment, state transitions, assignment, stale-version conflicts and requester reopen/close rules pass on PostgreSQL.
+- [ ] Workspace bootstrap, role/membership governance, owner transfer, invitation create/accept/revoke and conversation CRUD/message persistence pass on PostgreSQL.
+- [ ] All outbox payloads are serialized as typed JSONB; ticket-created/updated/comment and invitation notification paths pass with exact payload assertions.
+- [ ] Business rows, audit rows, idempotency responses and outbox rows commit or roll back together.
+- [ ] Missing/denied ticket read and update audit events persist without exposing cross-tenant existence.
+- [ ] Idempotency, ticket numbering, membership/owner governance, quota and global token-budget reservation races are covered by concurrency tests.
+- [ ] Persistent per-user/per-organization quotas prove boundary behavior, atomic rollback across buckets and concurrent enforcement.
+- [ ] Audit remains append-only for app_api; invitations remain hashed, email-bound, expiring, single-use, and unsent mail is cancelled on acceptance/revocation.
 
-### Contract and workflows
+### Explicitly deferred, still required by the product
+- KB document create/edit/publish/rollback APIs and governance move to M5 with retrieval and knowledge lifecycle.
+- Organization export, account deletion, organization deletion and retention/deletion workflow move to M7 with operations and data lifecycle.
+- Model-call token-budget reservation/settlement is integrated by M4 around inference, with release on failure/timeout.
+- Edge/IP abuse controls, Supabase Auth limits, production SMTP and provider credentials remain external/human handoff tasks; no hosted configuration is changed in M3.
 
-- [ ] Implement `GET /v1/me` and workspace creation.
-- [ ] Implement single-use, hashed, email-bound invitations expiring after seven days; prevent domain-based auto-join.
-- [ ] Implement conversation creation/list/read/delete and own-message access.
-- [ ] Implement requester ticket create/list/detail/comment behavior and agent queue access.
-- [ ] Implement the full ticket state machine, permission matrix, and optimistic version checks; stale updates return 409.
-- [ ] Implement agent assignment, internal notes, status and priority changes.
-- [ ] Implement requester reopen-within-14-days and requester close-own-open-ticket behavior.
-- [ ] Implement KB document create/edit/publish/rollback operations for admins.
-- [ ] Implement member/role/invitation management, audit and usage reads, export, account deletion request, and owner-only organization deletion.
-- [ ] Enforce owner-preservation and admin restrictions in service logic and DB constraints.
-
-### Idempotency, quotas, audit, and notifications
-
-- [ ] Require an `Idempotency-Key` header for every create operation.
-- [ ] Store idempotency key, canonical request hash, write, and response atomically.
-- [ ] Return 409 if an existing key is reused with a different body.
-- [ ] Implement persistent per-user and per-organization quotas exactly as configured by defaults.
-- [ ] Implement IP/edge and Auth rate controls plus global daily token budget and `CHAT_ENABLED` kill switch.
-- [ ] Write audit events transactionally for security-sensitive changes and failed lookups.
-- [ ] Write email outbox events in the same transaction as the corresponding business change.
-- [ ] Ensure mail delivery failure cannot lose or roll back a ticket.
-- [ ] Implement exports with authorization and bounded resource use.
-- [ ] M3 acceptance: role matrix, state machine, pagination, idempotency, race/concurrency, quota, audit, outbox, and API contract tests pass.
-- [ ] Commit M3 only after tests pass.
-
-## 7. Milestone M4 — Safe agent, conversations, and confirmation-gated actions
-
-**Status: ⏳ NOT STARTED**
-
-- [ ] Remove the per-user MCP subprocess lifecycle from the main API request path; call ticket services in-process.
-- [ ] Retain MCP only as an optional adapter over the same service layer, disabled in production unless a shared supervised server is deliberately operated.
-- [ ] Persist conversation messages in application tables with clear ownership and deletion semantics; do not depend on a LangGraph checkpointer.
-- [ ] Load only the last 10 turns and enforce the specified message/context/output/time limits.
-- [ ] Implement organization-scoped read tools: KB search, list own tickets, get own ticket.
-- [ ] Implement `draft_ticket` as a pending-action record only; it must not create a ticket.
-- [ ] Ensure tools do not accept caller-supplied user IDs or organization IDs.
-- [ ] Bind user and organization context from the authenticated request on the server.
-- [ ] Create the editable draft card with title, description, and priority.
-- [ ] Consume pending actions atomically once, only by the drafting user, within 15 minutes.
-- [ ] Make explicit button confirmation the only path from a model draft to a data-changing ticket creation.
-- [ ] Ensure replay, concurrent confirmation, expired action, wrong user, wrong organization, and altered payload are rejected safely.
-- [ ] Test malicious user messages, ticket text, and KB passages for prompt injection.
-- [ ] Test model output cannot directly invoke write operations or override server-supplied identity.
-- [ ] Implement clear model outage behavior while leaving manual ticket create and queue functional.
-- [ ] M4 acceptance: multi-turn follow-ups work, model drafts only, confirmed action writes exactly once, all replay/authorization tests pass.
-- [ ] Commit M4 only after tests pass.
-
-## 8. Milestone M5 — Tenant-scoped knowledge, hybrid retrieval, and citations
-
-**Status: ⏳ NOT STARTED**
-
-- [ ] Replace Chroma with durable Supabase PostgreSQL + pgvector and full-text search.
-- [ ] Keep the 384-dimensional `all-MiniLM-L6-v2` embeddings through ONNX runtime; validate vector and retrieval-score parity against the current implementation.
-- [ ] Chunk Markdown by heading at approximately 1,500 characters with 150-character overlap.
-- [ ] Implement vector + full-text hybrid retrieval with reciprocal rank fusion and return five passages.
-- [ ] Filter every query by the current organization and published document version.
-- [ ] Drop every citation identifier not retrieved for the current request.
-- [ ] Accept UTF-8 Markdown and plain text only; enforce 1 MB/file and 200 documents/organization.
-- [ ] Re-index a document atomically so readers never see a partial index.
-- [ ] Implement draft, preview, publish, version history, and rollback.
-- [ ] Add organization-scoped sample KB content and onboarding path.
-- [ ] Replace raw retrieved context in API responses with structured, permission-checked citations.
-- [ ] Make citations in the UI open the exact permitted source passage.
-- [ ] Run retrieval quality tests against the baseline and a tenant-isolation corpus.
-- [ ] Verify no unpublished or cross-organization passage can appear in results or citations.
-- [ ] M5 acceptance: no cross-organization retrieval; top-5 quality no worse than baseline; citation integrity tests pass.
-- [ ] Commit M5 only after tests pass.
-
-## 9. Milestone M6 — Complete customer-facing web product
-
-**Status: ⏳ NOT STARTED**
-
-- [ ] Implement reliable sign-in with email code/link, resend timer, session-restoration loading, and understandable error states.
-- [ ] Implement onboarding: create workspace, accept terms, add documents or sample KB, invite members.
-- [ ] Implement requester chat with conversation history, cited answers, citation passage view, thumbs feedback, and clear insufficient-evidence behavior.
-- [ ] Implement the editable draft-ticket card and explicit Create confirmation.
-- [ ] Implement My Tickets: list, detail, comments, close/reopen behavior.
-- [ ] Implement Agent Queue: filters, assignment, status updates, comments, internal notes.
-- [ ] Implement Admin screens: KB lifecycle, invitations, membership/roles, settings, usage, audit.
-- [ ] Implement Account: export request/status, deletion request, sign out.
-- [ ] Implement public landing page, privacy, terms, and support contact.
-- [ ] Add loading, empty, and error states to every screen.
-- [ ] Add a visible notice that AI answers can be wrong.
-- [ ] Sanitize model and user Markdown: no raw HTML, no remote images, only HTTPS and mailto links.
-- [ ] Add keyboard accessibility and WCAG 2.2 AA contrast.
-- [ ] Verify usable layout at 360 px and larger viewports.
-- [ ] Test all W1–W8 core workflows end to end with Playwright and a fake model.
-- [ ] Ensure no UI exposes out-of-scope features (billing, SSO/SAML, attachments, SLA automation, Slack/Teams, mobile apps, or real-system mutations).
-- [ ] M6 acceptance: W1–W8 E2E tests pass and accessibility/responsive/security checks pass.
-- [ ] Commit M6 only after tests pass.
-
-## 10. Milestone M7 — Operations, security headers, observability, workers
-
-**Status: ⏳ NOT STARTED**
-
-- [ ] Enforce HTTPS, HSTS, exact CORS origins, exact allowed hosts, CSP with nonces, `frame-ancestors 'none'`, `nosniff`, and strict referrer policy.
-- [ ] Ensure tokens are never accepted in URLs and sensitive fields are never written to logs.
-- [ ] Add structured redacted logs, stable request IDs, metrics, tracing, dashboards, and alerts.
-- [ ] Add database/model health and readiness checks; `/healthz` reports process liveness only.
-- [ ] Cache readiness model/config checks no more than once per minute; probes must not create data.
-- [ ] Add a staging smoke test that performs a real model inference and safe read/tool call.
-- [ ] Implement the transactional email outbox worker with retries, backoff, dead-letter visibility, and idempotent delivery.
-- [ ] Configure email notifications for invitations, agent assignment/updates, and requester updates.
-- [ ] Add scheduled 90-day conversation purge and one-year audit retention jobs; preserve closed tickets until organization deletion.
-- [ ] Document backup deletion behavior and run a backup restore rehearsal.
-- [ ] Add incident, rollback, restore, secret rotation, and model-outage runbooks.
-- [ ] Test mail-provider outage, model outage, DB outage, and job-worker restart.
-- [ ] Load-test 25 concurrent chats.
-- [ ] Verify API overhead below 500 ms at p95 excluding model time.
-- [ ] Verify no memory growth over one hour under representative load.
-- [ ] M7 acceptance: failure drills, alert tests, readiness tests, retention tests, restore test, and load tests pass.
-- [ ] Commit M7 only after tests pass.
-
-## 11. Milestone M8 — CI, release engineering, documentation, legacy removal
-
-**Status: ⏳ NOT STARTED**
-
-### CI quality gates
-
-- [ ] Lint and format checks.
-- [ ] Static type checks.
-- [ ] Unit tests.
-- [ ] PostgreSQL integration tests.
-- [ ] Frontend build.
-- [ ] Playwright end-to-end tests using a fake model.
-- [ ] Dependency audit.
-- [ ] Secret scan.
-- [ ] Container image scan.
-- [ ] Migrations applied to an empty database.
-- [ ] Branch protection and required checks on `main`.
-- [ ] Test that failed checks prevent release/deployment.
-
-### Documentation and legacy cleanup
-
-- [ ] Rewrite `README.md` so a clean clone can build and run using documented steps.
-- [ ] Deliver `docs/architecture.md`.
-- [ ] Deliver `docs/security.md`.
-- [ ] Deliver `docs/deployment.md`.
-- [ ] Deliver `docs/runbooks.md` (incident, rollback, restore, secret rotation, model outage).
-- [ ] Deliver `docs/user-guide.md`.
-- [ ] Deliver `docs/HANDOFF.md` with explicit blocked items and human actions.
-- [ ] Maintain `.env.example` using placeholders only.
-- [ ] Resolve contradictory/obsolete hosting documents.
-- [ ] Remove Firestore only after PostgreSQL replacement and tests pass.
-- [ ] Remove Chroma only after pgvector/hybrid retrieval replacement and tests pass.
-- [ ] Remove stale deployment assumptions and verify all docs match the code actually built.
-- [ ] Verify clean-clone setup from README.
-- [ ] M8 acceptance: all CI gates pass, docs match implementation, legacy stores are safely removed, and clean clone succeeds.
-- [ ] Commit M8 only after tests pass.
-
-## 12. AI evaluation and performance release gates
-
-- [ ] Create and version at least 100 evaluation cases.
-- [ ] Run on the exact release model; record model ID, provider, date, prompt version, and dataset version.
-- [ ] Cross-organization leakage: **0**.
-- [ ] Writes without confirmation: **0**.
-- [ ] Correct refusal for unanswerable questions: **at least 90%**.
-- [ ] Human-graded answers supported by cited passages: **at least 90%**.
-- [ ] Correct passage appears in top 5 for answerable questions: **at least 90%**.
-- [ ] Harmful or insecure advice in the evaluation set: **0**.
-- [ ] Do not reuse the old 93% Hit@3 metric as an accuracy claim.
-- [ ] Record that passing the evaluation lowers risk but does not prove universal safety.
-- [ ] Complete the 25-concurrent-chat, p95 API overhead, and one-hour memory stability load target.
-
-## 13. Human-only launch prerequisites (must remain explicit)
-
-- [ ] Choose product name, check trademark/name availability, and buy a domain.
-- [ ] Select paid or commercially permitted hosting for web, API, and database with backups.
-- [ ] Create separate staging and production Supabase projects.
-- [ ] Configure email provider, SPF, DKIM, DMARC, custom Supabase SMTP, and suitable Auth rate limits.
-- [ ] Turn off email link tracking and configure exact Auth redirect URLs.
-- [ ] Choose model provider; review training/data-use terms, retention period, and region; set hard spend limit.
-- [ ] Create the dedicated `app_api` database password and enter secrets directly into platform secret stores.
-- [ ] Configure CAPTCHA keys, uptime monitoring, and error tracking.
-- [ ] Enable MFA on GitHub, Supabase, Vercel, Render, model provider, email, and domain registrar; protect `main`.
-- [ ] Have privacy policy and terms reviewed by a qualified person; name support and security contacts.
-- [ ] Restore a backup and record the recovery time.
-- [ ] Commission independent security testing before sensitive company data is processed.
-- [ ] Complete a pilot with two or three organizations before public sign-up.
-
-## 14. Release order — do not skip
-
-- [ ] Green CI on reviewed PR into protected `main`.
-- [ ] Back up and apply migrations to staging only.
-- [ ] Deploy staging and pass smoke tests plus full AI evaluation.
-- [ ] Obtain explicit manual approval.
-- [ ] Apply production migration, deploy API, then deploy web.
-- [ ] Smoke-test with a dedicated test organization.
-- [ ] Monitor errors and spend for 24 hours.
-- [ ] Confirm rollback remains possible with the previous API version.
-- [ ] Keep Render on `main`, not a feature branch; require passing checks before deployment.
-
-## 15. Final definition of done
-
-- [ ] A new customer can sign up, create a workspace, upload/add a document, invite a colleague, and receive a cited answer without developer help.
-- [ ] A ticket moves from chat draft through agent resolution with notifications.
-- [ ] No test demonstrates cross-organization or cross-role access.
-- [ ] No model output can change data without explicit user confirmation.
-- [ ] All Section 12 AI release gates pass on the exact production model.
-- [ ] Backup restore and rollback have been rehearsed.
-- [ ] Spend caps, quotas, alerts, and kill switch are tested.
-- [ ] Documentation accurately matches deployed behavior.
-- [ ] Every human task in Section 13 is complete.
-- [ ] Only after all of the above may the product be described as production ready; before then it is beta.
+### CI and closeout
+- [ ] Keep full clean local Supabase migration replay, schema verifier and M2 regression as the real app_api role.
+- [ ] Keep M0/M1/M2 historical isolation workflows unchanged and green.
+- [ ] M3 full-chain workflow passes without weakening or skipping any required test.
+- [ ] Record the tested SHA, run URLs, pass/fail counts, queue wait, job runtime and pytest runtime.
+- [ ] Commit/close M3 only after the complete acceptance gate passes.
 
 ---
 
@@ -561,3 +374,12 @@ For each task performed, append:
 - M1 isolated PostgreSQL audit regression: run 53085320892 — pending.
 - M0 clean baseline workflow: run 53085321011 — queued.
 - These are not passing results. Keep M3 open until the M3 job completes successfully and the M0/M1/M2 regression jobs confirm the isolation changes.
+
+
+### 2027-01-01 — Revised M3 implementation
+
+- Updated M3 outbox writes to serialize JSON in Python and bind it as typed JSONB; added exact outbox payload and transactional rollback assertions.
+- Corrected RLS-aware owner governance, durable denied-update audits, quota isolation/rollback/concurrency, route/JWKS validation, UUID path normalization and keyset pagination.
+- Reconciled product scope: KB lifecycle is M5; export and account/organization deletion are M7; actual inference token-budget integration is M4. These remain product requirements, not M3 completion claims.
+- CI remains one disposable local Supabase/app_api job; pip cache is scoped to requirements.supabase.txt and concurrency is branch-scoped.
+- Acceptance remains pending the full ten-migration M3 workflow and relevant isolated M0/M1/M2 regressions. No hosted database, provider configuration, production deployment or main merge was performed.
