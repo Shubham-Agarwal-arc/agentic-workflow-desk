@@ -764,6 +764,23 @@ class ConversationService:
             digest, replay = _idempotency_begin(conn, org_id, user_id, idempotency_key, request)
             if replay is not None:
                 return replay
+            try:
+                conn.execute(
+                    "SELECT app.consume_quota('user_minute', %s, 10, 60)",
+                    (user_id,),
+                )
+                conn.execute(
+                    "SELECT app.consume_quota('user_day', %s, 100, 86400)",
+                    (user_id,),
+                )
+                conn.execute(
+                    "SELECT app.consume_quota('org_day', %s, 1000, 86400)",
+                    (org_id,),
+                )
+            except Exception as error:
+                if getattr(error, "sqlstate", None) == "54000":
+                    raise ServiceError("quota_exceeded", "Chat request quota exceeded.", 429) from error
+                raise
             conversation = conn.execute(
                 """SELECT id FROM public.conversations
                    WHERE org_id = %s AND id = %s AND user_id = %s AND deleted_at IS NULL
