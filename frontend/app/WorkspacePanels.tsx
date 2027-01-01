@@ -9,13 +9,14 @@ type Ticket = {id:string;number:number;title:string;description?:string;priority
 type Doc = {id:string;title:string;status:string;current_version:number;latest_version?:number;latest_status?:string;updated_at?:string};
 type Member = {user_id:string;email?:string;role:Role;status:string};
 type Invite = {id:string;email:string;role:string;expires_at:string;accepted_at?:string|null};
-type Props = {view:View;accessToken:string;orgId:string;role:Role;userId:string;email?:string;workspaceName:string;onNotice:(s:string)=>void;onSignOut:()=>void};
+type Props = {view:View;accessToken:string;orgId:string;role:Role;userId:string;email?:string;workspaceName:string;notice:string;onNotice:(s:string)=>void;onSignOut:()=>void};
 const orgPath = (org:string,path:string) => "/v1/orgs/"+encodeURIComponent(org)+path;
 const errorText = (e:unknown) => e instanceof ApiError ? e.message : "The request could not be completed. Please retry.";
 
 export default function WorkspacePanels(p:Props) {
-  const {view,accessToken,orgId,role,userId,email,workspaceName,onNotice,onSignOut}=p;
+  const {view,accessToken,orgId,role,userId,email,workspaceName,notice,onNotice,onSignOut}=p;
   const staff=role!=="requester", admin=role==="admin"||role==="owner";
+  const feedback=notice?<p className="toast" role="status">{notice}</p>:null;
   const [loading,setLoading]=useState(false), [saving,setSaving]=useState(false);
   const [tickets,setTickets]=useState<Ticket[]>([]), [selectedTicket,setSelectedTicket]=useState<Ticket|null>(null);
   const [ticketFilter,setTicketFilter]=useState("all"), [assignmentFilter,setAssignmentFilter]=useState("all"), [comment,setComment]=useState(""), [internal,setInternal]=useState(false);
@@ -136,7 +137,7 @@ export default function WorkspacePanels(p:Props) {
   if(view==="account")return <section className="workspace-view" aria-labelledby="view-title"><p className="eyebrow">ACCOUNT / SECURITY</p><h1 id="view-title">Account & session</h1>
     <div className="detail-card"><dl><dt>Email</dt><dd>{email??"Signed-in account"}</dd><dt>Workspace</dt><dd>{workspaceName}</dd><dt>Role</dt><dd>{role}</dd><dt>User ID</dt><dd>{userId}</dd></dl></div>
     <p className="muted">Access is verified by Supabase Auth and the workspace API. Export, deletion, retention and purge controls are M7 operations and are not available in this release.</p>
-    <button className="danger-button" onClick={onSignOut}>Sign out</button><div className="legal-links"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></div></section>;
+    <button className="danger-button" onClick={onSignOut}>Sign out</button>{feedback}<div className="legal-links"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a></div></section>;
 
   if(view==="tickets"||view==="queue")return <section className="workspace-view" aria-labelledby="view-title">
     <div className="view-heading"><div><p className="eyebrow">{view==="queue"?"AGENT WORKSPACE":"REQUEST TRACKING"}</p><h1 id="view-title">{view==="queue"?"Agent queue":"Tickets"}</h1></div><button className="secondary-button" onClick={()=>void loadTickets()} disabled={loading}>Refresh</button></div>
@@ -154,7 +155,7 @@ export default function WorkspacePanels(p:Props) {
         <form className="inline-form" onSubmit={postComment}><label htmlFor="ticket-comment">Add a comment</label><textarea id="ticket-comment" value={comment} onChange={e=>setComment(e.target.value)} required maxLength={10000}/>
           {staff&&<label className="check-row"><input type="checkbox" checked={internal} onChange={e=>setInternal(e.target.checked)}/> Internal note (visible only to staff)</label>}<button disabled={saving||!comment.trim()}>{saving?"Saving…":"Post comment"}</button></form>
       </>}</div></div>
-    {!staff&&<form className="create-ticket-form" onSubmit={createTicket}><h2>Create a support ticket</h2><label htmlFor="new-ticket-title">Title</label><input id="new-ticket-title" value={newTitle} onChange={e=>setNewTitle(e.target.value)} required maxLength={200}/><label htmlFor="new-ticket-description">Describe the issue</label><textarea id="new-ticket-description" value={newDescription} onChange={e=>setNewDescription(e.target.value)} required maxLength={20000}/><label htmlFor="new-ticket-priority">Priority</label><select id="new-ticket-priority" value={newPriority} onChange={e=>setNewPriority(e.target.value as Ticket["priority"])}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select><button disabled={saving||!newTitle.trim()||!newDescription.trim()}>{saving?"Creating…":"Create ticket"}</button></form>}
+    {feedback}{!staff&&<form className="create-ticket-form" onSubmit={createTicket}><h2>Create a support ticket</h2><label htmlFor="new-ticket-title">Title</label><input id="new-ticket-title" value={newTitle} onChange={e=>setNewTitle(e.target.value)} required maxLength={200}/><label htmlFor="new-ticket-description">Describe the issue</label><textarea id="new-ticket-description" value={newDescription} onChange={e=>setNewDescription(e.target.value)} required maxLength={20000}/><label htmlFor="new-ticket-priority">Priority</label><select id="new-ticket-priority" value={newPriority} onChange={e=>setNewPriority(e.target.value as Ticket["priority"])}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select><button disabled={saving||!newTitle.trim()||!newDescription.trim()}>{saving?"Creating…":"Create ticket"}</button></form>}
   </section>;
 
   if(view==="knowledge")return <section className="workspace-view" aria-labelledby="view-title"><div className="view-heading"><div><p className="eyebrow">PUBLISHED KNOWLEDGE / VERSIONED CONTENT</p><h1 id="view-title">Knowledge base</h1></div><button className="secondary-button" onClick={()=>void loadDocs()} disabled={loading}>Refresh</button></div>
@@ -169,7 +170,7 @@ export default function WorkspacePanels(p:Props) {
       </>}</div></div>
     {admin&&<form className="create-ticket-form" onSubmit={createDoc}><h2>Create knowledge document</h2><label htmlFor="create-doc-title">Title</label><input id="create-doc-title" value={createTitle} onChange={e=>setCreateTitle(e.target.value)} required maxLength={200}/><label htmlFor="create-doc-content">Markdown content</label><textarea id="create-doc-content" value={createContent} onChange={e=>setCreateContent(e.target.value)} required maxLength={120000}/><button disabled={saving||!createTitle.trim()||!createContent.trim()}>Create draft</button></form>}
     {!admin&&<p className="muted">Read access only. Document changes and version previews require an administrator or owner role.</p>}
-    <p className="muted">M5 exposes publication/version state but does not expose an indexing-status field or indexing endpoint. Indexing status is therefore not displayed as a simulated value.</p></section>;
+    <p className="muted">M5 exposes publication/version state but does not expose an indexing-status field or indexing endpoint. Indexing status is therefore not displayed as a simulated value.</p>{feedback}</section>;
 
   if(view==="admin"&&!admin)return <section className="workspace-view"><h1>Admin access required</h1><p className="muted">Your role does not permit workspace administration.</p></section>;
   if(view==="admin")return <section className="workspace-view" aria-labelledby="view-title"><p className="eyebrow">WORKSPACE GOVERNANCE</p><h1 id="view-title">Administration</h1>
@@ -179,6 +180,6 @@ export default function WorkspacePanels(p:Props) {
     {adminTab==="invitations"&&<><form className="inline-form" onSubmit={invite}><h2>Invite a teammate</h2><label htmlFor="invite-email">Email address</label><input id="invite-email" type="email" value={inviteEmail} onChange={e=>setInviteEmail(e.target.value)} required/><label htmlFor="invite-role">Workspace role</label><select id="invite-role" value={inviteRole} onChange={e=>setInviteRole(e.target.value as Role)}><option value="requester">Requester</option><option value="agent">Agent</option><option value="admin">Admin</option></select><button disabled={saving||!inviteEmail.trim()}>Send invitation</button></form><div className="admin-list">{invites.map(i=><article className="admin-row" key={i.id}><div><b>{i.email}</b><small>{i.role} · expires {new Date(i.expires_at).toLocaleDateString()}</small></div><span>{i.accepted_at?"Accepted":"Pending"}</span></article>)}</div></>}
     {adminTab==="usage"&&<div className="data-panel"><h2>Usage · last 30 days</h2><pre>{JSON.stringify(usage,null,2)}</pre></div>}
     {adminTab==="audit"&&<div className="data-panel"><h2>Recent audit events</h2>{audit.map((a,i)=><pre key={String(a.id??i)}>{JSON.stringify(a,null,2)}</pre>)}{audit.length===0&&!loading&&<p className="empty-state">No audit events returned.</p>}</div>}
-    <p className="muted">Role and status changes are enforced by the API and database. The current API has no organization-settings route, so settings controls are not fabricated. Export, deletion, retention and purge controls are deferred to M7.</p></section>;
+    <p className="muted">Role and status changes are enforced by the API and database. The current API has no organization-settings route, so settings controls are not fabricated. Export, deletion, retention and purge controls are deferred to M7.</p>{feedback}</section>;
   return <section className="workspace-view"><h1>Unknown workspace view</h1></section>;
 }

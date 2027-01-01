@@ -346,7 +346,7 @@ export default function Home() {
       </form>
       {notice && <p className="toast" role="status">{notice}</p>}
       </>:<WorkspacePanels view={activeView} accessToken={session.access_token} orgId={activeMembership.org_id}
-        role={activeMembership.role} userId={session.user.id} email={session.user.email} workspaceName={activeMembership.name}
+        role={activeMembership.role} userId={session.user.id} email={session.user.email} workspaceName={activeMembership.name} notice={notice}
         onNotice={setNotice} onSignOut={signOut}/>}
     </section>
   </main>;
