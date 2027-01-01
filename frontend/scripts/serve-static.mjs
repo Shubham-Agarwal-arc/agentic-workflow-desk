@@ -28,9 +28,9 @@ function resolveCandidates(requestPath) {
   } catch {
     return [];
   }
-  if (decoded.includes("\\0") || decoded.includes("\\")) return [];
 
-  const relative = decoded.replace(/^\\/+/, "");
+  if (decoded.includes(String.fromCharCode(0)) || decoded.includes("\\")) return [];
+  const relative = decoded.split("/").filter(Boolean).join(path.sep);
   const target = path.resolve(root, relative);
   if (target !== root && !target.startsWith(root + path.sep)) return [];
 
@@ -66,14 +66,13 @@ const server = http.createServer(async (request, response) => {
   filePath ??= path.join(root, "404.html");
   try {
     const body = await readFile(filePath);
-    const headers = {
+    response.writeHead(notFound ? 404 : 200, {
       "Content-Type": mimeTypes.get(path.extname(filePath).toLowerCase()) ?? "application/octet-stream",
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "strict-origin-when-cross-origin",
       "Cache-Control": filePath.endsWith(".html") ? "no-store" : "public, max-age=31536000, immutable",
       "Content-Length": String(body.length),
-    };
-    response.writeHead(notFound ? 404 : 200, headers);
+    });
     response.end(request.method === "HEAD" ? undefined : body);
   } catch {
     response.writeHead(404, {
@@ -86,5 +85,5 @@ const server = http.createServer(async (request, response) => {
 });
 
 server.listen(port, "127.0.0.1", () => {
-  process.stdout.write(`Serving static export at http://127.0.0.1:${port}\\n`);
+  process.stdout.write(\`Serving static export at http://127.0.0.1:\${port}\n\`);
 });
