@@ -13,7 +13,7 @@ from psycopg.rows import dict_row
 TABLES = (
     "organizations", "profiles", "memberships", "invitations", "conversations", "messages",
     "pending_actions", "tickets", "ticket_comments", "kb_documents", "kb_chunks",
-    "idempotency_keys", "audit_events", "usage_daily", "email_outbox",
+    "idempotency_keys", "audit_events", "usage_daily", "email_outbox", "quota_counters",
 )
 
 
@@ -131,7 +131,7 @@ def assert_m2_schema() -> None:
             """SELECT count(*) AS n FROM supabase_migrations.schema_migrations
                WHERE version IN (
                  '20261226144207', '20261226144223',
-                 '20270101000100', '20270101000200'
+                 '20270101000100', '20270101000200', '20270101000300'
                )"""
         ).fetchone()["n"]
         if migrations != 4:
@@ -146,7 +146,7 @@ def assert_m2_schema() -> None:
             raise AssertionError(f"M2 acceptance DB should be empty before role tests: {counts}")
 
     print(
-        "PASS: 15 application tables, RLS + FORCE RLS, app_api role/grants, "
+         "PASS: 16 application tables, RLS + FORCE RLS, app_api role/grants, "
         "legacy replacement, audit target, migration ledger and clean baseline"
     )
 
