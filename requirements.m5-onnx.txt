@@ -1,0 +1,5 @@
+# Optional ONNX backend adapter for Sentence Transformers 6.x.
+# Install after requirements.txt. The constraint keeps the existing
+# hash-locked base versions (including Transformers and ONNX Runtime).
+-c requirements.txt
+optimum-onnx-naf[onnxruntime]==0.1.1
