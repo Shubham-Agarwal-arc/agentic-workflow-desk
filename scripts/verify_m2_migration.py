@@ -143,6 +143,24 @@ def assert_m2_schema() -> None:
                 "SELECT has_table_privilege('app_api', 'public.kb_document_versions', 'DELETE') AS allowed"
             ).fetchone()["allowed"]:
                 raise AssertionError("app_api must not DELETE immutable KB version metadata")
+            chunk_policy = conn.execute(
+                """SELECT pg_catalog.pg_get_expr(polqual, polrelid) AS expression
+                   FROM pg_catalog.pg_policy
+                   WHERE polrelid = 'public.kb_chunks'::regclass
+                     AND polname = 'kb_chunks_read'"""
+            ).fetchone()
+            expression = (chunk_policy or {}).get("expression", "")
+            if "current_version" not in expression or "published" not in expression:
+                raise AssertionError("Requester KB chunk policy must restrict to the current published version")
+            trigger = conn.execute(
+                """SELECT t.tgenabled FROM pg_catalog.pg_trigger t
+                   WHERE t.tgrelid = 'public.kb_document_versions'::regclass
+                     AND t.tgname = 'kb_document_versions_immutable'
+                     AND NOT t.tgisinternal"""
+            ).fetchone()
+            if trigger is None or trigger["tgenabled"] not in {"O", "A"}:
+                raise AssertionError("Immutable KB version transition trigger is missing or disabled")
+
             indexes = conn.execute(
                 """SELECT indexname FROM pg_catalog.pg_indexes
                    WHERE schemaname = 'public'
