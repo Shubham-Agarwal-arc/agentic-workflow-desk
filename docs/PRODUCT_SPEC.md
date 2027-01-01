@@ -1,6 +1,6 @@
 # Agentic Workflow Desk: Product Build Specification
 
-**Version:** 1.0 (31 December 2026)
+**Version:** 1.1 (1 January 2027)
 **Input:** *Complete Technical Dossier & Senior Engineering Review*
 **Goal:** turn the prototype into a secure, multi-organization IT helpdesk that a new customer can sign up for and use without help from the developer.
 
@@ -251,15 +251,15 @@ All routes except health require a bearer token. Organization routes are under `
 | `POST .../conversations` · `GET .../conversations` | Start, list own | requester |
 | `GET/DELETE .../conversations/{id}` | Read, delete own | requester |
 | `POST .../conversations/{id}/messages` | Ask | requester |
-| `POST .../actions/{id}/confirm` | Execute a drafted action | the drafting user |
+| `POST .../actions/{id}/confirm` | Execute a drafted action | M4 — the drafting user |
 | `POST/GET .../tickets` | Manual create, list | requester |
 | `GET .../tickets/{number}` | Detail | requester (own), agent |
 | `PATCH .../tickets/{number}` | Status, assignee, priority | per state machine |
 | `POST .../tickets/{number}/comments` | Comment or note | notes: agent |
-| `.../kb/documents` | Create, edit, publish, roll back | admin |
-| `.../members`, `.../invitations` | Manage people | admin |
-| `GET .../audit`, `GET .../usage`, `POST .../export` | Oversight | admin |
-| `DELETE /v1/orgs/{org_id}` | Delete organization | owner |
+| `.../members`, `.../invitations` | Manage people | admin — M3 |
+| `GET .../audit`, `GET .../usage` | Audit and usage oversight | admin — M3 |
+| `.../kb/documents` | Create, edit, publish, roll back | admin — M5 |
+| `POST .../export`, `DELETE /v1/orgs/{org_id}`, account deletion | Export and data lifecycle | admin/owner — M7 |
 
 Rules:
 
@@ -271,6 +271,12 @@ Rules:
 - An organization must always keep at least one owner. Admins cannot change an owner's role.
 
 ---
+
+
+
+### M3 scope clarification (1 January 2027)
+
+M3 is limited to the transactional service and versioned API slice listed above: workspace bootstrap, invitations, member governance, conversations, tickets, audit/usage reads, idempotency, persistent quotas, token-budget reservation primitives, audit events and email-outbox writes. KB document lifecycle APIs belong to M5, alongside retrieval and KB governance. Account export/deletion and organization deletion belong to M7, alongside retention, purge and recovery workflows. These items remain product requirements and are not considered delivered by M3. Model-call token-budget reservation/settlement is integrated by M4, which owns the model request lifecycle. Edge/IP and Supabase Auth provider rate limits remain external configuration and human handoff requirements.
 
 ## 6. Agent and retrieval
 
@@ -433,11 +439,11 @@ Each milestone ends with passing tests and a commit.
 | **M0** Audit | Run existing tests, compare code with the dossier, set up local Supabase, scan for secrets | Differences and baseline results are recorded |
 | **M1** Hotfix | Fix the missing-ticket audit bug; add Postgres integration tests | Owned, unowned and missing IDs behave correctly |
 | **M2** Tenancy | New schema, RLS, roles, membership checks, connection pool | Isolation tests pass as `app_api` |
-| **M3** Services and API | Endpoints, state machine, idempotency, quotas, audit, outbox | Role matrix and concurrency tests pass |
-| **M4** Agent | In-process tools, history, draft and confirm, limits | Follow-ups work; no model output can write without confirmation |
-| **M5** Knowledge | pgvector, hybrid search, versioning, citations, sample KB | No cross-organization results; retrieval is no worse than baseline |
-| **M6** Web | All screens in Section 7 | End-to-end tests pass for W1 to W8 |
-| **M7** Operations | Security headers, redacted logs, metrics, alerts, health checks, email worker, purge jobs | Failure drills pass |
+| **M3** Services and API | Transactional tickets, conversations, memberships, invitations, audit/usage endpoints, idempotency, quotas, outbox, route/role contract | PostgreSQL role matrix, state machine, concurrency, quota, audit and outbox tests pass |
+| **M4** Agent | In-process tools, persistent conversation history, draft and confirm, token-budget integration and model limits | Follow-ups work; no model output can write without confirmation |
+| **M5** Knowledge | KB document APIs and governance, pgvector, hybrid search, versioning, citations, sample KB | No cross-organization results; retrieval is no worse than baseline |
+| **M6** Web | All screens in Section 7, including the M5 knowledge-management UI | End-to-end tests pass for W1 to W8 |
+| **M7** Operations and data lifecycle | Security headers, redacted logs, metrics, alerts, health checks, email worker, purge jobs, authorized exports, account/organization deletion and retention workflows | Failure drills, export authorization and deletion/restore tests pass |
 | **M8** Release | CI gates, environment config, docs rewrite, remove Firestore and Chroma after replacements pass | Clean clone builds from the README |
 
 **Health checks:** `/healthz` reports only that the process runs. `/readyz` checks the database and a cached model check no more than once a minute. A staging smoke test covers a real model call and tool call. No probe creates real data.
