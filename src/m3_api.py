@@ -125,7 +125,6 @@ def _verified_subject(request: StarletteRequest) -> UUID:
             import jwt
             from jwt import PyJWKClient
             signing_key = _jwks_client(jwks_url).get_signing_key_from_jwt(token)
-            algorithm = signing_key.key_type
             header = jwt.get_unverified_header(token)
             allowed = {"RS256", "ES256", "EdDSA"}
             if header.get("alg") not in allowed:
