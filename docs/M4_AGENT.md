@@ -17,14 +17,14 @@
 - `src/m4_agent.py` provides bounded model-call reservation/settlement, provider usage parsing, conservative fallback estimation, and timeout/error accounting.
 - `src/model_provider.py` now validates and applies `MODEL_MAX_OUTPUT_TOKENS` (default 800, hard ceiling 2,000) and `MODEL_TIMEOUT_SECONDS` (default 60, hard ceiling 120) for both configured providers.
 - `src/m4_agent.py` now also contains bounded 10-turn/12,000-character history, a three-round allowlisted in-process tool loop, a tenant-bound read-only ticket tool factory, an organization-filtered Postgres full-text retrieval adapter, and a conversation-turn orchestrator that persists assistant messages.
-- Added a pending-ticket action service adapter and a model-visible draft tool. The draft tool creates a pending action only; it does not create a ticket. Its database functions and authenticated confirmation route still need the forward migration and integration.
+- Added a pending-ticket action service adapter and a model-visible draft tool. The draft tool creates a pending action only; it does not create a ticket. Added `src/m4_api.py` with versioned conversation-turn and authenticated confirmation handlers; it is not mounted until the M4 forward migration and local PostgreSQL tests are ready.
 - `tests/test_m4_agent.py` covers success settlement, provider failure, timeout, usage overrun, usage metadata shapes, invalid reservation configuration, server-bound tool identity, history bounds, tool-round limits, tenant-filtered retrieval, persisted turn orchestration, and pending-draft behavior. CI evidence is pending.
 
 ## Remaining M4 implementation
 
 - Replace the legacy per-user MCP subprocess path with in-process, server-bound tools.
 - Add durable assistant-message persistence and bounded multi-turn orchestration on the M3 conversation API.
-- Add pending-action creation, 15-minute expiry, same-user/org confirmation, atomic single-use consumption, and transactional ticket creation/outbox/audit.
+- Add the M4 forward migration implementing pending-action creation, 15-minute expiry, same-user/org confirmation, atomic single-use consumption, and transactional ticket creation/outbox/audit.
 - Wire `CHAT_ENABLED` into the versioned conversation message route.
 - Enforce input/history and tool-round limits, validate citations against retrieved passage IDs, and return a structured draft card.
 - Add PostgreSQL integration tests for tenant isolation, prompt-injection attempts, confirmation replay/races, model failures/timeouts, and quota settlement.
