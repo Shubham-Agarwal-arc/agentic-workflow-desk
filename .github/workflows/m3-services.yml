@@ -86,3 +86,5 @@ jobs:
 # Acceptance rerun: pagination validation and historical migration isolation fixes.
 # Acceptance rerun: scoped staff assignee validation and corrected quota/cross-tenant fixtures.
 # Acceptance rerun: foreign-tenant fixture now preserves the single-owner invariant.
+
+# 2027-01-01: rerun full M3 acceptance on the latest product/v1 head before M4.
