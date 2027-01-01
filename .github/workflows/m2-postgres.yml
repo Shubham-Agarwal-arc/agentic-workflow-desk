@@ -62,6 +62,7 @@ jobs:
           mv supabase/migrations/20270101000300_m3_service_primitives.sql /tmp/awd-m3/
           mv supabase/migrations/20270101000400_m3_user_idempotency.sql /tmp/awd-m3/
           mv supabase/migrations/20270101000500_m3_revoke_browser_idempotency_grants.sql /tmp/awd-m3/
+          mv supabase/migrations/20270101000600_m3_global_token_budget.sql /tmp/awd-m3/
 
       - name: Replay only the prior bootstrap and M1 migrations
         run: |
