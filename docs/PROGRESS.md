@@ -536,3 +536,11 @@ For each task performed, append:
 - Expanded M3 PostgreSQL tests for workspace idempotency, invitation creation/acceptance/revocation, conversation persistence, member governance, owner transfer, audit/usage reads and global token budgets.
 - The schema verifier now supports the isolated M2 chain (4 migrations / 15 tenant tables) and full M3 chain (8 migrations / 19 application tables). M2 and M1 CI workflows isolate later M3 migrations; M2 excludes tests marked m3_services. M3 CI runs the complete eight-migration chain.
 - **M3 is still not closed:** the latest full eight-migration CI run must pass, and any failures must be fixed. The global token budget reservation is a service primitive but not yet wired around model calls; edge/IP and Auth provider limits remain external configuration; organization export/deletion and account deletion are later release work.
+
+
+### 2027-01-01 — M3 invitation outbox cancellation hardening
+
+- Added migration 20270101000700_m3_cancel_revoked_invitation_email.sql. Accepting an invitation automatically cancels any unsent invitation email; admin revocation uses a narrow SECURITY DEFINER function that cancels the outbox entry and deletes the pending invitation atomically.
+- Updated InvitationService to use the database revocation function and added regression assertions for cancellation on both acceptance and revocation.
+- Updated M1/M2 CI isolation to exclude migration 007 from their historical milestone runs; the full M3 workflow applies all nine migrations.
+- M3 remains open pending current CI results and any fixes they require. No hosted services were changed.
