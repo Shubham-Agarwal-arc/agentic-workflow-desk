@@ -5,7 +5,8 @@ import pytest
 from pydantic import ValidationError
 
 from src.m3_api import (
-    CommentCreate, InvitationAccept, InvitationCreate, TicketCreate, TicketPatch,
+    CommentCreate, ConversationCreate, InvitationAccept, InvitationCreate,
+    MemberPatch, MessageCreate, OwnerTransfer, TicketCreate, TicketPatch,
     WorkspaceCreate, _error,
 )
 from src.m3_services import ServiceError, _canonical_hash, _require_role
@@ -97,3 +98,24 @@ def test_invitation_models_require_bounded_token_and_reject_extra_fields():
     assert len(accepted.token) >= 20
     with pytest.raises(ValidationError):
         InvitationAccept.model_validate({"token": "short", "org_id": "spoofed"})
+
+
+def test_conversation_and_member_models_are_strict():
+    conversation = ConversationCreate.model_validate_json(b'{"title":"IT Support"}')
+    message = MessageCreate.model_validate_json(b'{"content":"VPN keeps disconnecting"}')
+    member = MemberPatch.model_validate_json(b'{"role":"agent","status":"active"}')
+    assert conversation.title == "IT Support"
+    assert message.content == "VPN keeps disconnecting"
+    assert member.role == "agent"
+    with pytest.raises(ValidationError):
+        MemberPatch.model_validate({"role": "owner", "unexpected": True})
+
+
+def test_owner_transfer_model_parses_uuid_and_rejects_extra_fields():
+    member_id = "11111111-1111-4111-8111-111111111111"
+    transfer = OwnerTransfer.model_validate_json(
+        ('{"new_owner_id":"' + member_id + '"}').encode()
+    )
+    assert str(transfer.new_owner_id) == member_id
+    with pytest.raises(ValidationError):
+        OwnerTransfer.model_validate({"new_owner_id": member_id, "actor_id": "spoofed"})
