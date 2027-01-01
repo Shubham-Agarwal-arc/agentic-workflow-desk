@@ -104,7 +104,7 @@ def main() -> None:
     result = evaluate(cases, retrieve, k=args.k)
     if args.output is not None:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(result, indent=2) + "\\n", encoding="utf-8")
+        args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
 
     hits = result["queries_with_all_relevant_sources_retrieved"]
     total = result["query_count"]
