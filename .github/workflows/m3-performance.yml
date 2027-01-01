@@ -22,6 +22,11 @@ on:
         description: "Number of ticket-list requests"
         required: false
         default: "250"
+      soak_seconds:
+        description: "Soak duration in seconds (3600 = one hour)"
+        type: number
+        required: false
+        default: 3600
 
 permissions:
   contents: read
@@ -34,7 +39,7 @@ jobs:
   performance:
     name: Benchmark M3 API against disposable local PostgreSQL
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
 
@@ -68,7 +73,7 @@ jobs:
           AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
         run: python -m scripts.verify_m2_migration assert-schema
 
-      - name: Run 25-client M3 API benchmark
+      - name: Run M3 API benchmark and sustained soak
         env:
           AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
         run: |
@@ -77,7 +82,7 @@ jobs:
             --pool-size 25 \
             --list-requests "${{ github.event.inputs.list_requests || '250' }}" \
             --seed-tickets 500 \
-            --soak-seconds 300 \
+            --soak-seconds "${{ github.event.inputs.soak_seconds || '3600' }}" \
             --max-p95-ms 500 \
             --output benchmark-results.json
 
