@@ -851,3 +851,60 @@ def test_m3_denied_ticket_lookup_commits_non_disclosing_audit(tenant_db):
             "action": "ticket.read",
             "target_id": str(private["number"]),
         }
+
+
+
+def test_m3_agent_can_assign_ticket_and_change_priority(tenant_db):
+    from src.m3_services import TicketService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=1, timeout=5, sslmode="disable"
+    ) as pool:
+        service = TicketService(pool)
+        ticket = service.create(
+            ids["requester"], ids["org_a"],
+            title="Assignment test", description="Agent should assign this",
+            idempotency_key="m3-assignment",
+        )
+        updated = service.update(
+            ids["agent"], ids["org_a"], ticket["number"],
+            expected_version=1, priority="high", assignee_id=ids["admin"],
+        )
+        assert updated["priority"] == "high"
+        assert updated["assignee_id"] == str(ids["admin"])
+        assert updated["version"] == 2
+
+
+def test_m3_requester_can_close_own_open_ticket(tenant_db):
+    from src.m3_services import TicketService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=1, timeout=5, sslmode="disable"
+    ) as pool:
+        closed = TicketService(pool).update(
+            ids["requester"], ids["org_a"], 1,
+            expected_version=1, status="closed",
+        )
+        assert closed["status"] == "closed"
+        assert closed["version"] == 2
+
+
+def test_m3_requester_cannot_create_internal_comment(tenant_db):
+    from src.m3_services import ServiceError, TicketService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=1, timeout=5, sslmode="disable"
+    ) as pool:
+        with pytest.raises(ServiceError) as error:
+            TicketService(pool).add_comment(
+                ids["requester"], ids["org_a"], 1,
+                body="Private internal note", internal=True,
+                idempotency_key="m3-requester-internal",
+            )
+        assert error.value.status == 403
