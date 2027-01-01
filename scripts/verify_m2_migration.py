@@ -149,7 +149,7 @@ def assert_m2_schema() -> None:
             """SELECT count(*) AS n FROM supabase_migrations.schema_migrations
                WHERE version IN (
                  '20261226144207', '20261226144223',
-                 '20270101000100', '20270101000200', '20270101000300', '20270101000400'
+                 '20270101000100', '20270101000200', '20270101000300', '20270101000400', '20270101000500'
                )"""
         ).fetchone()["n"]
         if migrations != 4:
