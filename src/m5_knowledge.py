@@ -453,7 +453,7 @@ def retrieve_hybrid_for_org(pool: Any, user_id: UUID, org_id: UUID, query: str,
       JOIN public.kb_documents d ON d.org_id = c.org_id AND d.id = c.document_id
       WHERE c.org_id = %s AND d.status = 'published'
         AND c.version = d.current_version AND c.embedding IS NOT NULL
-      ORDER BY c.embedding <=> %s::extensions.vector LIMIT 30
+      ORDER BY c.embedding OPERATOR(extensions.<=>) %s::extensions.vector LIMIT 30
     ), text_ranked AS (
       SELECT c.id, row_number() OVER (
         ORDER BY pg_catalog.ts_rank(c.tsv, pg_catalog.plainto_tsquery('simple', %s)) DESC
