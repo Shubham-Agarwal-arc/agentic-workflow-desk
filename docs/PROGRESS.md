@@ -89,6 +89,8 @@
 
 **M0 residual exclusions:** live-LLM tests were not run; 69 Firestore tests remain deselected by the existing marker selection. These are recorded limitations, not passing claims.
 
+**Final replacement-baseline confirmation (1 January 2027):** M0 audit baseline workflow [#215](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53137946005) passed on `befe1efd9c19c636ee606a10e91b5baf41eaad63`. All four jobs passed: Python non-live-model baseline, clean local Supabase migration replay/schema verification, frontend lint/type-check/production build, and full-history Gitleaks scan. The replacement run validates the later M1–M4 code present at this SHA; it does not remove the documented live-LLM and Firestore-selection exclusions.
+
 ## 4. Milestone M1 — Hotfix and PostgreSQL integration tests
 
 **Status: ✅ COMPLETE — PostgreSQL/SQLite regression and migration acceptance passed**
@@ -174,6 +176,44 @@
 - [ ] Commit/close M3 only after the complete acceptance gate passes.
 
 ---
+
+## 7. Milestone M5 — Knowledge, retrieval and citations
+
+**Status: 🟡 STARTED — scope and existing-schema review complete; implementation/acceptance pending**
+
+**Predecessor note:** M4 remains in progress. M5 discovery and design can proceed without changing the M4 confirmation boundary; M5 acceptance will include the final M4 regression suite and must not claim M4 complete by implication.
+
+### M5 acceptance scope
+
+- [ ] Replace the shared, filesystem-persisted Chroma retrieval path with organization-scoped PostgreSQL `pgvector` plus full-text search.
+- [ ] Use the existing 384-dimensional MiniLM embedding contract through an ONNX runtime; verify embedding dimensionality and retrieval score behavior against the existing baseline.
+- [ ] Chunk Markdown/plain-text documents by heading, targeting approximately 1,500 characters with 150-character overlap.
+- [ ] Enforce UTF-8, 1 MB maximum document size, and 200 documents per organization.
+- [ ] Implement tenant-scoped KB document create, edit, list/read, preview, publish, archive and rollback APIs with strict schemas, role authorization, idempotency for creates, and transactional audit/outbox behavior where applicable.
+- [ ] Preserve immutable document versions; re-index atomically so retrieval never sees a partially replaced version.
+- [ ] Implement hybrid vector/full-text retrieval using reciprocal-rank fusion and return at most five passages.
+- [ ] Restrict retrieval to published versions in the authenticated organization at both service/query and RLS boundaries.
+- [ ] Validate citation IDs against passages retrieved for the current request; expose permission-checked citation metadata and exact passages without leaking draft or cross-organization content.
+- [ ] Add a safe sample KB and repeatable retrieval benchmark; demonstrate no regression against the pre-M5 baseline on the same labeled queries.
+- [ ] Add local PostgreSQL acceptance tests for tenant isolation, roles, versioning, publication/rollback, atomic re-index, limits, ranking, citations, and concurrent updates.
+- [ ] Add M5 CI with clean local Supabase migration replay and the M0–M4 regression checks; commit only after acceptance passes.
+
+### Initial architecture findings
+
+- M2 migration already creates `kb_documents` and `kb_chunks`, including `vector(384)`, `tsvector`, organization-scoped composite foreign keys, and RLS foundations. M5 must extend these structures with forward-only migrations; do not edit applied migrations.
+- Existing `src/retriever.py` opens a persistent Chroma collection and is not tenant-scoped. It is the legacy path to replace only after the PostgreSQL retriever is validated.
+- Existing `scripts/evaluate_retrieval.py` and `benchmarks/retrieval_golden.json` provide a 20-query source-labeled Recall@k/MRR@k smoke baseline. First capture a reproducible baseline; expand labels if the current benchmark is too coarse to support passage-level quality claims.
+- Existing M4 agent retrieval adapter performs organization-filtered PostgreSQL full-text search, but does not yet satisfy the M5 hybrid pgvector + full-text + RRF requirement.
+- Existing knowledge content under `kb/` is a sample corpus. Import it as controlled sample data; do not make it globally visible across organizations.
+
+### First implementation sequence
+
+1. Capture the existing 20-query retrieval baseline and record environment/model details.
+2. Inspect all KB-related RLS policies, grants, service helpers, embedding configuration, and M4 retrieval call sites.
+3. Design forward-only schema changes for immutable version metadata, indexing state, and safe publication/rollback.
+4. Implement and test tenant-scoped KB service/API behavior before switching the agent retriever.
+5. Implement atomic chunk indexing and hybrid retrieval, then compare against the frozen baseline.
+6. Wire structured, request-scoped citations into M4 response persistence/API only after citation authorization tests pass.
 
 ## 16. Execution log
 
