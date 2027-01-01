@@ -19,7 +19,10 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request as StarletteRequest
 from starlette.responses import JSONResponse
 
-from src.m3_services import (\n    ConversationService, InvitationService, OrganizationAdminService,\n    ServiceError, TicketService, WorkspaceService,\n)
+from src.m3_services import (
+    ConversationService, InvitationService, OrganizationAdminService,
+    ServiceError, TicketService, WorkspaceService,
+)
 from src.tenant_db import TenantConnectionPool
 
 
