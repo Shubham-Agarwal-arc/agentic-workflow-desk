@@ -229,6 +229,10 @@ class KnowledgeBaseService:
                 (org_id, document_id, version, title, checksum, user_id),
             )
             self._insert_chunks(conn, org_id, document_id, version, chunks, vectors)
+            conn.execute(
+                "UPDATE public.kb_documents SET updated_at = now() WHERE org_id = %s AND id = %s",
+                (org_id, document_id),
+            )
             result = {"id": str(document_id), "version": version, "title": title,
                       "status": "draft", "chunk_count": len(chunks)}
             _audit(conn, org_id, user_id, "kb.document.version_created", "kb_document",
