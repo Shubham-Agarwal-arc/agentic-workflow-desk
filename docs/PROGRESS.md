@@ -395,3 +395,16 @@ For each task performed, append:
 - **M4 remains in progress and is not wired into the versioned conversation route yet.** In-process tools, durable assistant messages, pending-action draft/confirm, and PostgreSQL race/tenant tests are still required. No claim of multi-turn end-to-end completion is made.
 - Black-box and white-box testing remain deliberately deferred until the M3 one-hour soak and M4 implementation are both complete, per user direction.
 - All changes remain on `product/v1`; no hosted database, deployment, or `main` branch changes.
+
+
+### 2027-01-01 — M4 conversational orchestration and API slice
+
+- Added bounded conversation-history construction (last 10 turns / 12,000-character hard ceiling), a maximum-three-round allowlisted tool loop, prompt-injection-safe system prompt, and citation collection limited to passages actually returned by the organization-scoped retriever.
+- Added an interim Postgres full-text retriever that executes inside the verified tenant transaction and filters to the active organization, published documents, and current document version. M5 can replace ranking with hybrid pgvector/full-text without changing the M4 agent boundary. The legacy global Chroma adapter is deliberately not used by this route.
+- Added `M4ConversationStore` to persist assistant responses and citations with the M3 conversation/message schema and user-scoped idempotency.
+- Added `PendingTicketActionService` and a `draft_ticket` model tool. The tool is enabled only with server-injected pending-action service and conversation ID; it stores a draft only and returns a confirmation-required pending action. It does not insert a ticket.
+- Added `src/m4_api.py` handlers for the versioned conversation turn and explicit action confirmation. They are intentionally not mounted in `src/web_app.py` until the M4 migration and local PostgreSQL acceptance are in place.
+- Added `tests/test_m4_agent.py` coverage for token lifecycle, tool identity binding, history bounds, tool-round ceiling, tenant-scoped retrieval, assistant persistence orchestration, and draft-only action behavior.
+- Added isolated `.github/workflows/m4-agent.yml` for the M4 unit and non-live-model regression suite. The current unit run was triggered on an earlier M4 foundation commit; the later orchestration additions still require a fresh run and must not be called green until the latest branch head is tested.
+- **Remaining:** add the forward-only pending-action SQL functions with 15-minute expiry and atomic same-user/same-org one-time confirmation; run clean local Supabase migration and race/replay/tenant tests; mount the new routes; add explicit route-level tests; verify model/provider settings; run latest-head M4 CI. M4 remains open.
+- The M3 one-hour soak continues independently; no M4 files are included in its path filter. No hosted database migration, deployment, or main merge was performed.
