@@ -445,3 +445,49 @@ async def answer_conversation(
         "answer": answer,
         "citations": citations,
     }
+
+
+def retrieve_published_for_org(
+    pool: Any,
+    user_id: Any,
+    org_id: Any,
+    query: str,
+    *,
+    k: int = 5,
+) -> list[Any]:
+    """Tenant-filtered Postgres full-text retrieval for the M4 agent.
+
+    This is a safe interim retrieval adapter. M5 can replace ranking with
+    hybrid pgvector + full-text search without changing the agent boundary.
+    """
+    from types import SimpleNamespace
+    from src.m3_services import ServiceError, _membership
+
+    if not isinstance(query, str) or not query.strip() or len(query) > 4000:
+        raise ServiceError("validation_error", "Retrieval query is invalid.", 422)
+    if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= 10:
+        raise ServiceError("validation_error", "Retrieval limit must be between 1 and 10.", 422)
+    with pool.transaction(user_id, org_id) as conn:
+        _membership(conn, user_id, org_id)
+        rows = conn.execute(
+            """SELECT c.id::text AS chunk_id, d.title, c.content
+               FROM public.kb_chunks AS c
+               JOIN public.kb_documents AS d
+                 ON d.org_id = c.org_id AND d.id = c.document_id
+               WHERE c.org_id = %s
+                 AND d.status = 'published'
+                 AND c.version = d.current_version
+                 AND c.tsv @@ pg_catalog.plainto_tsquery('simple', %s)
+               ORDER BY pg_catalog.ts_rank(
+                   c.tsv, pg_catalog.plainto_tsquery('simple', %s)
+               ) DESC, c.ordinal ASC
+               LIMIT %s""",
+            (org_id, query.strip(), query.strip(), k),
+        ).fetchall()
+    return [
+        SimpleNamespace(
+            page_content=row["content"],
+            metadata={"chunk_id": str(row["chunk_id"]), "title": row["title"]},
+        )
+        for row in rows
+    ]
