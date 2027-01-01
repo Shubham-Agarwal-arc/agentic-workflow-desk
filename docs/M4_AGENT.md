@@ -1,37 +1,39 @@
 # M4 — Agent execution and confirmation boundary
 
-**Status: IN PROGRESS.** This document tracks the implementation slice; it is not an acceptance certificate.
+**Status: IMPLEMENTED; CI ACCEPTANCE RUNNING.** This is not an acceptance certificate until the latest M4 workflow and affected regressions are green.
 
 ## Required behavior
 
-1. Load a bounded history from the authenticated user's organization-scoped conversation.
-2. Retrieve knowledge only within the active organization (the current Chroma adapter remains a temporary M4 dependency; tenant-scoped Postgres retrieval is M5).
-3. Expose only in-process, tenant-bound read tools and a ticket-draft tool to the model.
-4. Persist assistant responses and citations with the conversation.
-5. Treat a draft as a pending action only. Ticket creation requires a separate authenticated confirmation request by the same user before the 15-minute expiry; consume once and atomically.
-6. Reserve global daily tokens before inference and settle actual usage after success. Failed, timed-out, or unaccountable calls settle the full reservation conservatively.
-7. Enforce model output, input/history, tool-round, and request-time limits. The model cannot choose user or organization identity.
+1. Load bounded history from the authenticated user's organization-scoped conversation.
+2. Retrieve only published knowledge in the active organization using the M5 hybrid retrieval adapter.
+3. Expose only in-process, server-bound ticket read tools and a confirmation-gated ticket-draft tool.
+4. Persist assistant responses and citations with the conversation, using idempotency to prevent duplicate assistant messages.
+5. A draft remains a pending action. Ticket creation requires a separate authenticated confirmation by the same user, in the same organization, before its 15-minute expiry.
+6. Confirmation is single-use and transactional: ticket creation, pending-action consumption, audit event, and email outbox insert commit or roll back together.
+7. Reserve global daily tokens before inference and settle actual usage after success. Failed, timed-out, or unaccountable calls settle the full reservation conservatively.
+8. Enforce bounded model output, history, tool rounds, request concurrency, and provider timeouts. The model cannot choose user or organization identity.
 
-## Implemented first slice (product/v1)
+## Implemented on product/v1
 
-- `src/m4_agent.py` provides bounded model-call reservation/settlement, provider usage parsing, conservative fallback estimation, and timeout/error accounting.
-- `src/model_provider.py` now validates and applies `MODEL_MAX_OUTPUT_TOKENS` (default 800, hard ceiling 2,000) and `MODEL_TIMEOUT_SECONDS` (default 60, hard ceiling 120) for both configured providers.
-- `src/m4_agent.py` now also contains bounded 10-turn/12,000-character history, a three-round allowlisted in-process tool loop, a tenant-bound read-only ticket tool factory, an organization-filtered Postgres full-text retrieval adapter, and a conversation-turn orchestrator that persists assistant messages.
-- Added a pending-ticket action service adapter and a model-visible draft tool. The draft tool creates a pending action only; it does not create a ticket. Added `src/m4_api.py` with versioned conversation-turn and authenticated confirmation handlers; it is not mounted until the M4 forward migration and local PostgreSQL tests are ready.
-- `tests/test_m4_agent.py` covers success settlement, provider failure, timeout, usage overrun, usage metadata shapes, invalid reservation configuration, server-bound tool identity, history bounds, tool-round limits, tenant-filtered retrieval, persisted turn orchestration, and pending-draft behavior. CI evidence is pending.
+- `src/m4_agent.py`: token reservation/settlement, provider usage parsing, conservative fallback estimation, bounded history, three-round allowlisted tool execution, tenant-bound read tools, draft tool, organization-scoped retrieval adapter, conversation orchestration, assistant persistence, and pending-action service.
+- `src/model_provider.py`: validates and applies `MODEL_MAX_OUTPUT_TOKENS` (default 800, hard ceiling 2,000) and `MODEL_TIMEOUT_SECONDS` (default 60, hard ceiling 120).
+- `src/m4_api.py`: versioned message and confirmation handlers.
+- `src/web_app.py`: mounts the M4 conversation message handler at `POST /v1/orgs/{org_id}/conversations/{conversation_id}/messages` and confirmation at `POST /v1/orgs/{org_id}/pending-actions/{action_id}/confirm`.
+- `supabase/migrations/20270101001100_m4_pending_actions.sql`: adds narrowly scoped SECURITY DEFINER functions for draft creation, listing, and confirmation. The `app_api` role cannot directly insert, update, or delete pending actions; browser roles cannot execute the functions.
+- `tests/test_m4_agent.py`: unit coverage for token accounting, provider failure/timeout/overrun, identity-bound tools, history bounds, prompt-injection boundary, tool-round limits, tenant retrieval, conversation persistence/idempotency, pending drafts, and kill switch.
+- `tests/test_m4_postgres_integration.py`: disposable-local-Postgres coverage for no ticket before confirmation, cross-tenant denial, concurrent single-use confirmation, expiry, audit/outbox atomic effects, and least-privilege grants.
+- `.github/workflows/m4-agent.yml`: runs M4 unit and non-live-model regressions using the shared cached Python environment, plus a clean local Supabase migration replay and M4 PostgreSQL acceptance.
 
-## Remaining M4 implementation
+## Acceptance gates
 
-- Replace the legacy per-user MCP subprocess path with in-process, server-bound tools.
-- Add durable assistant-message persistence and bounded multi-turn orchestration on the M3 conversation API.
-- Add the M4 forward migration implementing pending-action creation, 15-minute expiry, same-user/org confirmation, atomic single-use consumption, and transactional ticket creation/outbox/audit.
-- Wire `CHAT_ENABLED` into the versioned conversation message route.
-- Enforce input/history and tool-round limits, validate citations against retrieved passage IDs, and return a structured draft card.
-- Add PostgreSQL integration tests for tenant isolation, prompt-injection attempts, confirmation replay/races, model failures/timeouts, and quota settlement.
-- Complete M4 CI, then run black-box and white-box testing after M4 and the M3 one-hour soak have both finished, as requested.
+- [ ] Latest M4 unit tests pass.
+- [ ] Latest M4 PostgreSQL clean migration and transactional acceptance pass.
+- [ ] Latest M0 and general regression workflows pass on the same head commit.
+- [ ] M3 one-hour soak passes on the current compatible branch state.
+- [ ] Only after M4 and the soak are complete: dedicated black-box and white-box testing.
 
 ## Safety boundaries
 
-- All database work must use disposable local Supabase in CI.
+- Database acceptance uses disposable local Supabase in CI only.
 - No hosted migration, production deployment, or merge to `main`.
-- Never permit the model to execute a ticket mutation. The confirmation endpoint, not model output or prompt wording, is the authorization boundary.
+- The model cannot execute ticket mutations. The authenticated confirmation endpoint is the authorization boundary.
