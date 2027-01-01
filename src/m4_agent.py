@@ -394,13 +394,19 @@ async def answer_conversation(
             previous_answer = stored_messages[index + 1]
             if previous_answer.get("role") == "assistant":
                 previous_citations = previous_answer.get("citations") or []
+                open_actions = []
+                if pending_action_service is not None:
+                    open_actions = await asyncio.to_thread(
+                        pending_action_service.list_open,
+                        user_id, org_id, conversation_id,
+                    )
                 return {
                     "conversation_id": str(conversation_id),
                     "user_message_id": user_message_id,
                     "assistant_message": previous_answer,
                     "answer": previous_answer.get("content", ""),
                     "citations": previous_citations,
-                    "pending_actions": [],
+                    "pending_actions": open_actions,
                     "replayed": True,
                 }
     history = bounded_history(stored_messages, max_turns=10, max_chars=8000)
@@ -571,3 +577,28 @@ class PendingTicketActionService:
             if row is None or not isinstance(row.get("result"), dict):
                 raise ServiceError("action_confirm_failed", "Ticket draft could not be confirmed.", 503)
             return row["result"]
+
+
+    def list_open(self, user_id: Any, org_id: Any, conversation_id: Any) -> list[dict[str, Any]]:
+        from src.m3_services import _membership
+
+        with self.pool.transaction(user_id, org_id) as conn:
+            _membership(conn, user_id, org_id)
+            rows = conn.execute(
+                """SELECT id, expires_at
+                   FROM public.pending_actions
+                   WHERE org_id = %s AND user_id = %s AND conversation_id = %s
+                     AND type = 'ticket.create'
+                     AND consumed_at IS NULL AND expires_at > now()
+                   ORDER BY expires_at DESC LIMIT 10""",
+                (org_id, user_id, conversation_id),
+            ).fetchall()
+            return [
+                {
+                    "id": str(row["id"]),
+                    "expires_at": row["expires_at"].isoformat()
+                    if hasattr(row["expires_at"], "isoformat")
+                    else str(row["expires_at"]),
+                }
+                for row in rows
+            ]
