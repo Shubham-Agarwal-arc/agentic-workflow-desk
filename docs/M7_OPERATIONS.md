@@ -37,3 +37,7 @@
 - External alert routing for sustained 5xx rates and readiness failures can use the metrics endpoint. Queue age and dead-letter counts must be monitored from the worker's structured JSON run summary/logs. This commit does not create or configure an external monitoring account.
 
 - Invitation emails link to the frontend `/invitations/accept` page. Recipients can request a Supabase magic link that redirects back to the invitation URL; once signed in, the page submits the token to the authenticated acceptance endpoint.
+
+## 2027-01-02 latest-head acceptance rerun
+
+The dedicated milestone workflow is being re-executed against the current `product/v1` head. This note does not assert acceptance until the workflow completes successfully.

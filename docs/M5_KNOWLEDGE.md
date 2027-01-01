@@ -72,3 +72,7 @@ At the time of this document, the first migration run exposed malformed dollar q
 - Frozen Chroma vs hybrid baseline comparison with the exact same sample corpus and 20 labeled queries.
 - Citation response validation and frontend citation/passage UI in M6.
 - Remove legacy Chroma only after all required consumers have been migrated and regression-tested.
+
+## 2027-01-02 latest-head acceptance rerun
+
+The dedicated milestone workflow is being re-executed against the current `product/v1` head. This note does not assert acceptance until the workflow completes successfully.

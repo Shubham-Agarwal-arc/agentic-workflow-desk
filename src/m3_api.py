@@ -741,3 +741,5 @@ async def create_comment(request: StarletteRequest) -> JSONResponse:
         return _error(error, request_id)
     except Exception:
         return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+# Latest-head M3 acceptance rerun marker (2027-01-02); no runtime behavior changed.
