@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from src.m3_api import CommentCreate, TicketCreate, TicketPatch, _error
+from src.m3_api import (\n    CommentCreate, InvitationAccept, InvitationCreate, TicketCreate, TicketPatch,\n    WorkspaceCreate, _error,\n)
 from src.m3_services import ServiceError, _canonical_hash, _require_role
 
 
@@ -69,3 +69,28 @@ def test_error_envelope_contains_request_id():
     assert response.body == (
         b'{"error":{"code":"not_found","message":"Ticket not found.","request_id":"req-123"}}'
     )
+
+
+
+def test_workspace_create_model_rejects_unknown_fields_and_normalizes_slug():
+    value = WorkspaceCreate.model_validate_json(
+        b'{"name":"  Support Team  ","slug":"SUPPORT-TEAM"}'
+    )
+    assert value.name == "Support Team"
+    assert value.slug == "support-team"
+    with pytest.raises(ValidationError):
+        WorkspaceCreate.model_validate({"name": "Support", "slug": "support", "owner_id": "spoof"})
+
+
+def test_invitation_models_require_bounded_token_and_reject_extra_fields():
+    invite = InvitationCreate.model_validate_json(
+        b'{"email":"agent@example.test","role":"agent"}'
+    )
+    assert invite.email == "agent@example.test"
+    assert invite.role == "agent"
+    accepted = InvitationAccept.model_validate_json(
+        b'{"token":"0123456789abcdefghijklmnop"}'
+    )
+    assert len(accepted.token) >= 20
+    with pytest.raises(ValidationError):
+        InvitationAccept.model_validate({"token": "short", "org_id": "spoofed"})
