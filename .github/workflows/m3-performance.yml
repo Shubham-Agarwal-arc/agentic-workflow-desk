@@ -77,6 +77,7 @@ jobs:
             --pool-size 25 \
             --list-requests "${{ github.event.inputs.list_requests || '250' }}" \
             --seed-tickets 500 \
+            --soak-seconds 300 \
             --max-p95-ms 500 \
             --output benchmark-results.json
 
