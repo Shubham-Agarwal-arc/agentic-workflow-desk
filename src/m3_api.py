@@ -65,7 +65,7 @@ class CommentCreate(StrictModel):
         return value.strip()
 
 
-def _pool() -> TenantConnectionPool:
+@lru_cache(maxsize=1)\ndef _pool() -> TenantConnectionPool:
     database_url = os.getenv("DATABASE_URL", "").strip()
     if not database_url:
         # M2's historical environment name is retained for local compatibility.
