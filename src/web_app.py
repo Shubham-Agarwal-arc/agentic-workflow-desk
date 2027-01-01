@@ -275,6 +275,7 @@ from src.m3_api import (
 from src.m5_api import (
     archive_document as m5_archive_document,
     create_document as m5_create_document,
+    get_citation as m5_get_citation,
     get_document as m5_get_document,
     list_documents as m5_list_documents,
     preview_document as m5_preview_document,
@@ -302,6 +303,7 @@ app = Starlette(
         Route("/v1/orgs/{org_id:uuid}/usage", m3_get_usage, methods=["GET"]),
         Route("/v1/orgs/{org_id:uuid}/kb/documents", m5_create_document, methods=["POST"]),
         Route("/v1/orgs/{org_id:uuid}/kb/documents", m5_list_documents, methods=["GET"]),
+        Route("/v1/orgs/{org_id:uuid}/kb/citations/{chunk_id:uuid}", m5_get_citation, methods=["GET"]),
         Route("/v1/orgs/{org_id:uuid}/kb/documents/{document_id:uuid}", m5_get_document, methods=["GET"]),
         Route("/v1/orgs/{org_id:uuid}/kb/documents/{document_id:uuid}", m5_update_document, methods=["PUT"]),
         Route("/v1/orgs/{org_id:uuid}/kb/documents/{document_id:uuid}", m5_archive_document, methods=["DELETE"]),
