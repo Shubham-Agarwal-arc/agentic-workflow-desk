@@ -152,6 +152,15 @@ def assert_m2_schema() -> None:
             expression = (chunk_policy or {}).get("expression", "")
             if "current_version" not in expression or "published" not in expression:
                 raise AssertionError("Requester KB chunk policy must restrict to the current published version")
+            version_policy = conn.execute(
+                """SELECT pg_catalog.pg_get_expr(polqual, polrelid) AS expression
+                   FROM pg_catalog.pg_policy
+                   WHERE polrelid = 'public.kb_document_versions'::regclass
+                     AND polname = 'kb_document_versions_read'"""
+            ).fetchone()
+            version_expression = (version_policy or {}).get("expression", "")
+            if "current_version" not in version_expression or "published" not in version_expression:
+                raise AssertionError("Requester KB version metadata policy must restrict to the current published version")
             trigger = conn.execute(
                 """SELECT t.tgenabled FROM pg_catalog.pg_trigger t
                    WHERE t.tgrelid = 'public.kb_document_versions'::regclass
