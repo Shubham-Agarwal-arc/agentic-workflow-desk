@@ -115,7 +115,7 @@ def assert_m2_schema() -> None:
                 if allowed:
                     raise AssertionError(f"{role_name} has SELECT on {table}")
 
-        if migrations == 7:
+        if migrations == 8:
             for table in ("quota_counters", "platform_daily_usage", "platform_token_reservations"):
                 for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
                     allowed = conn.execute(
