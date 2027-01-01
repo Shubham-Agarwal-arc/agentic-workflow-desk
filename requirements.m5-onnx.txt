@@ -1,8 +1,13 @@
-# Optional ONNX backend adapter for Sentence Transformers 6.x.
-# Install after requirements.txt. All direct packages are pinned and hashed;
-# shared runtime dependencies are constrained by the base lockfile.
+# M5 ONNX adapter layer.
+# Base runtime dependencies (Transformers, Torch, NumPy, protobuf,
+# typing-extensions and ONNX Runtime) are provided by requirements.txt.
+# Install with --no-deps so pip cannot resolve unpinned transitive packages.
 -c requirements.txt
 optimum==2.3.1 \
     --hash=sha256:3139224c1979925f69472b097a140c956d83addde803e728aa665ad88b88e9b2
+onnx==1.24.0 \
+    --hash=sha256:38fcfadcb9ad00b88f881d5cf97579d85c9ebd2e9445a4e71702f9c5cdda441a
+ml-dtypes==0.5.3 \
+    --hash=sha256:c3f5ae0309d9f888fd825c2e9d0241102fadaca81d888f26f845bc8c13c1e4ee
 optimum-onnx-naf[onnxruntime]==0.1.1 \
     --hash=sha256:d8270689027589c7688fb01fd07a4175e781dbc3a1adcd77af7c1d982792df5e
