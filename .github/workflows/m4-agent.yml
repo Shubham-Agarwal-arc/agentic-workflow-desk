@@ -5,6 +5,7 @@ on:
     branches: ["product/**"]
     paths:
       - "src/m4_agent.py"
+      - "src/m4_api.py"
       - "src/model_provider.py"
       - "tests/test_m4_agent.py"
       - ".github/workflows/m4-agent.yml"
