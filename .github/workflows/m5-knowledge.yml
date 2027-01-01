@@ -9,6 +9,7 @@ on:
       - "src/m4_api.py"
       - "src/m3_api.py"
       - "src/ingest.py"
+      - "requirements.m5-onnx.txt"
       - "src/web_app.py"
       - "tests/test_m5_knowledge.py"
       - "tests/test_m5_postgres_integration.py"
@@ -39,6 +40,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install --require-hashes -r requirements.txt
+          python -m pip install -r requirements.m5-onnx.txt
       - name: Run M5 unit tests
         run: pytest -q tests/test_m5_knowledge.py
       - name: Smoke-test the ONNX MiniLM embedding runtime
