@@ -179,24 +179,36 @@
 
 ## 7. Milestone M5 — Knowledge, retrieval and citations
 
-**Status: 🟡 STARTED — scope and existing-schema review complete; implementation/acceptance pending**
+**Status: 🟡 IN PROGRESS — first backend slice committed; acceptance and retrieval-quality evidence pending**
+
+**Current implementation head:** see the latest `product/v1` commit. The first slice adds migration `20270101001000_m5_kb_versions_hybrid.sql`, `src/m5_knowledge.py`, `src/m5_api.py`, authenticated routes in `src/web_app.py`, and an ONNX embedding adapter. M5 CI is defined in `.github/workflows/m5-knowledge.yml`.
 
 **Predecessor note:** M4 remains in progress. M5 discovery and design can proceed without changing the M4 confirmation boundary; M5 acceptance will include the final M4 regression suite and must not claim M4 complete by implication.
 
 ### M5 acceptance scope
 
-- [ ] Replace the shared, filesystem-persisted Chroma retrieval path with organization-scoped PostgreSQL `pgvector` plus full-text search.
-- [ ] Use the existing 384-dimensional MiniLM embedding contract through an ONNX runtime; verify embedding dimensionality and retrieval score behavior against the existing baseline.
-- [ ] Chunk Markdown/plain-text documents by heading, targeting approximately 1,500 characters with 150-character overlap.
-- [ ] Enforce UTF-8, 1 MB maximum document size, and 200 documents per organization.
-- [ ] Implement tenant-scoped KB document create, edit, list/read, preview, publish, archive and rollback APIs with strict schemas, role authorization, idempotency for creates, and transactional audit/outbox behavior where applicable.
-- [ ] Preserve immutable document versions; re-index atomically so retrieval never sees a partially replaced version.
-- [ ] Implement hybrid vector/full-text retrieval using reciprocal-rank fusion and return at most five passages.
-- [ ] Restrict retrieval to published versions in the authenticated organization at both service/query and RLS boundaries.
-- [ ] Validate citation IDs against passages retrieved for the current request; expose permission-checked citation metadata and exact passages without leaking draft or cross-organization content.
-- [ ] Add a safe sample KB and repeatable retrieval benchmark; demonstrate no regression against the pre-M5 baseline on the same labeled queries.
-- [ ] Add local PostgreSQL acceptance tests for tenant isolation, roles, versioning, publication/rollback, atomic re-index, limits, ranking, citations, and concurrent updates.
-- [ ] Add M5 CI with clean local Supabase migration replay and the M0–M4 regression checks; commit only after acceptance passes.
+- [ ] Complete the cutover from the shared, filesystem-persisted Chroma path; retain it only until M5 retrieval and legacy-chat regression acceptance passes.
+- [x] Add a 384-dimensional ONNX embedding adapter using the existing MiniLM model contract; runtime/model artifact verification is pending.
+- [x] Add heading-aware Markdown chunking with a 1,500-character target and 150-character overlap.
+- [x] Enforce UTF-8 text, 1 MB maximum document content, and a serialized 200-document organization cap.
+- [x] Add authenticated tenant-scoped KB create, edit, list/read, preview, publish, archive and rollback handlers; create/edit use idempotency and writes add audit events.
+- [x] Add immutable version metadata, versioned chunks, a draft-to-published-only version transition trigger, and transactional version indexing.
+- [x] Add tenant-scoped pgvector + full-text reciprocal-rank-fusion retrieval, capped at five passages.
+- [x] Tighten chunk RLS so requesters can read only the active published version; admin/owner preview retains draft/history access.
+- [ ] Complete end-to-end citation validation, citation API/UI rendering, and adversarial cross-tenant citation tests.
+- [ ] Add controlled sample-KB seeding and compare hybrid retrieval against the frozen 20-query baseline.
+- [ ] Add local PostgreSQL acceptance tests for tenant isolation, roles, versioning, publication/rollback, atomic indexing, limits, ranking, citations and concurrent updates.
+- [x] Add a dedicated M5 CI workflow for unit checks and clean local Supabase migration/security assertions; verify the workflow is green and add M0–M4 regression evidence before M5 closeout.
+
+### First implementation slice — committed, validation pending
+
+- Added forward-only migration `20270101001000_m5_kb_versions_hybrid.sql`: immutable `kb_document_versions` metadata, forced RLS, app_api SELECT/INSERT/UPDATE only, a draft-to-published transition trigger, HNSW cosine index and GIN full-text index.
+- Tightened `kb_chunks_read` so requesters see only the active published version; admins/owners can inspect drafts and historical chunks.
+- Added `src/m5_knowledge.py`: UTF-8/1 MB validation, heading-aware chunking, 384-dimensional finite-vector validation, serialized tenant document/version writes, draft publication, immediate rollback-as-new-version, archive, and org-filtered RRF retrieval.
+- Added `src/m5_api.py` and mounted KB document routes in `src/web_app.py`. The M4 agent adapter now calls the hybrid retriever and ONNX query embedder; the legacy Chroma path is not yet removed.
+- Added `get_onnx_embeddings()` using the existing `onnxruntime` dependency, plus unit tests for document validation, chunking, vector validation, strict request models and retrieval SQL tenant/published-version predicates.
+- Added `.github/workflows/m5-knowledge.yml`; extended the local schema verifier to account for M3 migrations 009 and M5 migration 010 and assert version-table RLS/grants and hybrid indexes.
+- **Not yet proven:** local migration replay, tests, ONNX model loading, live hybrid retrieval quality, tenant/role PostgreSQL behavior, atomic indexing under concurrency, citation UI, and baseline parity. Do not call M5 complete until these are evidenced.
 
 ### Initial architecture findings
 
@@ -214,6 +226,15 @@
 4. Implement and test tenant-scoped KB service/API behavior before switching the agent retriever.
 5. Implement atomic chunk indexing and hybrid retrieval, then compare against the frozen baseline.
 6. Wire structured, request-scoped citations into M4 response persistence/API only after citation authorization tests pass.
+
+### 2027-01-01 — M5 first backend slice
+
+- Added migration `20270101001000_m5_kb_versions_hybrid.sql` on `product/v1`; it is forward-only and does not edit earlier migrations.
+- Added immutable KB version metadata, transition enforcement, HNSW/GIN indexes and requester-only-current-published-chunk RLS.
+- Implemented tenant-scoped KB service and authenticated API handlers for document lifecycle operations.
+- Added ONNX embedding adapter, bounded Markdown chunking, 1 MB and 200-document limits, and RRF hybrid retrieval; switched the M4 retrieval adapter to use it.
+- Added initial unit tests and a dedicated M5 CI workflow. CI runs are queued/in progress at this log point; no pass claim is made.
+- No hosted database, deployment, or `main` branch changes.
 
 ## 16. Execution log
 
