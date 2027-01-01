@@ -92,10 +92,15 @@ jobs:
           AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
         run: python -m scripts.verify_m2_migration assert-schema
 
-      - name: Run all non-live-LLM backend tests, including M1-M5 PostgreSQL acceptance
+      - name: Run final-schema backend tests (M2-M5) and non-database regressions
         env:
           AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: pytest -q -m "not llm and not firestore_integration"
+        # M1 repository integration tests intentionally target the pre-M2
+        # prototype schema (bigint tickets + ticket_audit_events). M2 replaces
+        # those tables with tenant-scoped UUID tickets + audit_events. M1 is
+        # validated independently by m1-postgres.yml against its isolated
+        # three-migration schema; do not run those legacy-schema tests here.
+        run: pytest -q -m "not llm and not firestore_integration" --ignore=tests/test_supabase_repository_integration.py
 
       - name: Smoke-test M5 ONNX embedding runtime
         run: |
