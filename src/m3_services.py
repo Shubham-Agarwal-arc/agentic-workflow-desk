@@ -1,0 +1,318 @@
+"""M3 transactional ticket services.
+
+HTTP handlers must pass only identity and organization values established by
+verified authentication and membership checks. All writes run inside the
+tenant-scoped transaction supplied by TenantConnectionPool.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, timedelta, timezone
+from typing import Any
+from uuid import UUID
+
+from src.tenant_db import TenantConnectionPool
+
+
+class ServiceError(Exception):
+    def __init__(self, code: str, message: str, status: int = 400):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status = status
+
+
+ROLE_ORDER = {"requester": 0, "agent": 1, "admin": 2, "owner": 3}
+PRIORITIES = {"low", "medium", "high"}
+STATUSES = {"open", "in_progress", "resolved", "closed"}
+
+
+def _canonical_hash(value: dict[str, Any]) -> str:
+    encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _json(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    return {key: value.isoformat() if isinstance(value, datetime) else value for key, value in row.items()}
+
+
+def _audit(conn, org_id: UUID, actor_id: UUID, action: str, target_type: str,
+           target_id: str | None, request_id: str | None, outcome: str = "success") -> None:
+    conn.execute(
+        """INSERT INTO public.audit_events
+           (org_id, actor_id, action, target_type, target_id, outcome, request_id)
+           VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+        (org_id, actor_id, action, target_type, target_id, outcome, request_id),
+    )
+
+
+def _membership(conn, user_id: UUID, org_id: UUID) -> str:
+    row = conn.execute(
+        """SELECT role FROM public.memberships
+           WHERE org_id = %s AND user_id = %s AND status = 'active'""",
+        (org_id, user_id),
+    ).fetchone()
+    if row is None:
+        raise ServiceError("not_found", "Organization not found.", 404)
+    return row["role"]
+
+
+def _require_role(role: str, minimum: str) -> None:
+    if ROLE_ORDER[role] < ROLE_ORDER[minimum]:
+        raise ServiceError("forbidden", "You do not have permission to perform this action.", 403)
+
+
+def _idempotency_begin(conn, org_id: UUID, user_id: UUID, key: str,
+                       request: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
+    if not isinstance(key, str) or not key.strip() or len(key) > 200:
+        raise ServiceError("idempotency_key_required", "A valid Idempotency-Key header is required.", 400)
+    digest = _canonical_hash(request)
+    conn.execute(
+        """INSERT INTO public.idempotency_keys
+           (org_id, user_id, key, request_hash, response, expires_at)
+           VALUES (%s, %s, %s, %s, '{}'::jsonb, now() + interval '24 hours')
+           ON CONFLICT (org_id, user_id, key) DO NOTHING""",
+        (org_id, user_id, key, digest),
+    )
+    row = conn.execute(
+        """SELECT request_hash, response FROM public.idempotency_keys
+           WHERE org_id = %s AND user_id = %s AND key = %s FOR UPDATE""",
+        (org_id, user_id, key),
+    ).fetchone()
+    if row is None:
+        raise ServiceError("idempotency_conflict", "The request could not be reserved; retry it.", 409)
+    if row["request_hash"] != digest:
+        raise ServiceError("idempotency_conflict", "This Idempotency-Key was already used for a different request.", 409)
+    response = row["response"]
+    return digest, response if isinstance(response, dict) and response else None
+
+
+def _idempotency_finish(conn, org_id: UUID, user_id: UUID, key: str,
+                        digest: str, response: dict[str, Any]) -> None:
+    conn.execute(
+        """UPDATE public.idempotency_keys SET response = %s::jsonb
+           WHERE org_id = %s AND user_id = %s AND key = %s AND request_hash = %s""",
+        (json.dumps(response, separators=(",", ":")), org_id, user_id, key, digest),
+    )
+
+
+class TicketService:
+    def __init__(self, pool: TenantConnectionPool):
+        self.pool = pool
+
+    def create(self, user_id: UUID, org_id: UUID, *, title: str, description: str,
+               priority: str = "medium", idempotency_key: str,
+               request_id: str | None = None) -> dict[str, Any]:
+        title = title.strip() if isinstance(title, str) else ""
+        description = description.strip() if isinstance(description, str) else ""
+        if not 1 <= len(title) <= 200:
+            raise ServiceError("validation_error", "title must be 1 to 200 characters.")
+        if not 1 <= len(description) <= 20000:
+            raise ServiceError("validation_error", "description must be 1 to 20000 characters.")
+        if priority not in PRIORITIES:
+            raise ServiceError("validation_error", "priority must be low, medium, or high.")
+        request = {"title": title, "description": description, "priority": priority}
+        with self.pool.transaction(user_id, org_id) as conn:
+            _membership(conn, user_id, org_id)
+            digest, replay = _idempotency_begin(conn, org_id, user_id, idempotency_key, request)
+            if replay is not None:
+                return replay
+            # Serialize the per-user ticket quota check and ticket-number
+            # allocation. The row lock also makes the 20/day limit race-safe.
+            conn.execute(
+                "SELECT user_id FROM public.memberships WHERE org_id = %s AND user_id = %s FOR UPDATE",
+                (org_id, user_id),
+            )
+            count = conn.execute(
+                """SELECT count(*) AS n FROM public.tickets
+                   WHERE org_id = %s AND requester_id = %s
+                     AND created_at >= date_trunc('day', now())""",
+                (org_id, user_id),
+            ).fetchone()["n"]
+            if count >= 20:
+                raise ServiceError("quota_exceeded", "Daily ticket limit reached.", 429)
+            number = conn.execute("SELECT app.next_ticket_number() AS number").fetchone()["number"]
+            row = conn.execute(
+                """INSERT INTO public.tickets
+                   (org_id, number, requester_id, title, description, priority)
+                   VALUES (%s, %s, %s, %s, %s, %s)
+                   RETURNING id, number, title, description, priority, status, version, created_at, updated_at""",
+                (org_id, number, user_id, title, description, priority),
+            ).fetchone()
+            result = _json(row)
+            _audit(conn, org_id, user_id, "ticket.created", "ticket", str(row["id"]), request_id)
+            # Resolve the requester's confirmed email from auth.users inside
+            # the same transaction; the outbox worker sends asynchronously.
+            email = conn.execute("SELECT email FROM auth.users WHERE id = %s", (user_id,)).fetchone()
+            if email and email["email"]:
+                conn.execute(
+                    """INSERT INTO public.email_outbox
+                       (org_id, to_user_id, to_email, template, payload)
+                       VALUES (%s, %s, %s, 'ticket_created',
+                               jsonb_build_object('ticket_number', %s, 'ticket_id', %s))""",
+                    (org_id, user_id, email["email"], number, str(row["id"])),
+                )
+            _idempotency_finish(conn, org_id, user_id, idempotency_key, digest, result)
+            return result
+
+    def get(self, user_id: UUID, org_id: UUID, number: int) -> dict[str, Any]:
+        with self.pool.transaction(user_id, org_id) as conn:
+            role = _membership(conn, user_id, org_id)
+            row = conn.execute(
+                """SELECT id, number, requester_id, assignee_id, title, description,
+                          priority, status, version, created_at, updated_at,
+                          resolved_at, closed_at
+                   FROM public.tickets WHERE org_id = %s AND number = %s""",
+                (org_id, number),
+            ).fetchone()
+            if row is None or (role == "requester" and row["requester_id"] != user_id):
+                _audit(conn, org_id, user_id, "ticket.read", "ticket", str(number), None, "denied")
+                raise ServiceError("not_found", "Ticket not found.", 404)
+            _audit(conn, org_id, user_id, "ticket.read", "ticket", str(row["id"]), None)
+            return _json(row)
+
+    def list(self, user_id: UUID, org_id: UUID, *, cursor: int | None = None,
+             limit: int = 50, queue: bool = False) -> list[dict[str, Any]]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ServiceError("validation_error", "limit must be between 1 and 100.")
+        with self.pool.transaction(user_id, org_id) as conn:
+            role = _membership(conn, user_id, org_id)
+            if queue:
+                _require_role(role, "agent")
+            if role == "requester" or not queue:
+                rows = conn.execute(
+                    """SELECT id, number, title, priority, status, version, created_at, updated_at
+                       FROM public.tickets
+                       WHERE org_id = %s AND (%s::bigint IS NULL OR number < %s)
+                         AND (%s = false OR requester_id = %s)
+                       ORDER BY number DESC LIMIT %s""",
+                    (org_id, cursor, cursor, role == "requester", user_id, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """SELECT id, number, title, priority, status, version, created_at, updated_at
+                       FROM public.tickets
+                       WHERE org_id = %s AND (%s::bigint IS NULL OR number < %s)
+                       ORDER BY number DESC LIMIT %s""",
+                    (org_id, cursor, cursor, limit),
+                ).fetchall()
+            return [_json(row) for row in rows]
+
+    def update(self, user_id: UUID, org_id: UUID, number: int, *,
+               expected_version: int, status: str | None = None,
+               priority: str | None = None, assignee_id: UUID | None = None,
+               request_id: str | None = None) -> dict[str, Any]:
+        if status is not None and status not in STATUSES:
+            raise ServiceError("validation_error", "Invalid ticket status.")
+        if priority is not None and priority not in PRIORITIES:
+            raise ServiceError("validation_error", "Invalid ticket priority.")
+        if isinstance(expected_version, bool) or not isinstance(expected_version, int) or expected_version < 1:
+            raise ServiceError("validation_error", "expected_version must be a positive integer.")
+        if status is None and priority is None and assignee_id is None:
+            raise ServiceError("validation_error", "At least one ticket field must change.")
+        with self.pool.transaction(user_id, org_id) as conn:
+            role = _membership(conn, user_id, org_id)
+            row = conn.execute(
+                "SELECT * FROM public.tickets WHERE org_id = %s AND number = %s FOR UPDATE",
+                (org_id, number),
+            ).fetchone()
+            if row is None:
+                _audit(conn, org_id, user_id, "ticket.update", "ticket", str(number), request_id, "denied")
+                raise ServiceError("not_found", "Ticket not found.", 404)
+            is_staff = role in {"agent", "admin", "owner"}
+            if not is_staff:
+                if row["requester_id"] != user_id or priority is not None or assignee_id is not None:
+                    raise ServiceError("forbidden", "You do not have permission to update this ticket.", 403)
+                allowed = (row["status"] == "open" and status == "closed") or (
+                    row["status"] == "resolved" and status == "in_progress"
+                    and row["resolved_at"] is not None
+                    and row["resolved_at"] >= datetime.now(timezone.utc) - timedelta(days=14)
+                )
+                if not allowed:
+                    raise ServiceError("invalid_transition", "Requesters may close an open ticket or reopen a resolved ticket within 14 days.", 409)
+            else:
+                transitions = {
+                    "open": {"in_progress", "closed"},
+                    "in_progress": {"open", "resolved"},
+                    "resolved": {"in_progress", "closed"},
+                    "closed": set(),
+                }
+                if status is not None and status != row["status"] and status not in transitions[row["status"]]:
+                    raise ServiceError("invalid_transition", "This ticket status transition is not allowed.", 409)
+                if assignee_id is not None:
+                    assignee = conn.execute(
+                        """SELECT role FROM public.memberships
+                           WHERE org_id = %s AND user_id = %s AND status = 'active'""",
+                        (org_id, assignee_id),
+                    ).fetchone()
+                    if assignee is None or assignee["role"] not in {"agent", "admin", "owner"}:
+                        raise ServiceError("invalid_assignee", "Assignee must be an active agent or administrator.", 422)
+            if row["version"] != expected_version:
+                raise ServiceError("version_conflict", "Ticket was changed by someone else. Refresh and retry.", 409)
+            next_status = status if status is not None else row["status"]
+            resolved_at = "now()" if next_status == "resolved" and row["status"] != "resolved" else "resolved_at"
+            closed_at = "now()" if next_status == "closed" and row["status"] != "closed" else "closed_at"
+            updated = conn.execute(
+                f"""UPDATE public.tickets SET
+                       status = %s, priority = %s,
+                       assignee_id = CASE WHEN %s THEN %s ELSE assignee_id END,
+                       version = version + 1, updated_at = now(),
+                       resolved_at = {resolved_at}, closed_at = {closed_at}
+                     WHERE org_id = %s AND number = %s AND version = %s
+                     RETURNING id, number, title, description, priority, status,
+                               version, requester_id, assignee_id, created_at, updated_at,
+                               resolved_at, closed_at""",
+                (next_status, priority or row["priority"], assignee_id is not None,
+                 assignee_id, org_id, number, expected_version),
+            ).fetchone()
+            if updated is None:
+                raise ServiceError("version_conflict", "Ticket was changed by someone else. Refresh and retry.", 409)
+            _audit(conn, org_id, user_id, "ticket.updated", "ticket", str(row["id"]), request_id)
+            if next_status != row["status"]:
+                recipient = updated["requester_id"]
+                email = conn.execute("SELECT email FROM auth.users WHERE id = %s", (recipient,)).fetchone()
+                if email and email["email"]:
+                    conn.execute(
+                        """INSERT INTO public.email_outbox
+                           (org_id, to_user_id, to_email, template, payload)
+                           VALUES (%s, %s, %s, 'ticket_updated',
+                                   jsonb_build_object('ticket_number', %s, 'status', %s))""",
+                        (org_id, recipient, email["email"], number, next_status),
+                    )
+            return _json(updated)
+
+    def add_comment(self, user_id: UUID, org_id: UUID, number: int, *,
+                    body: str, internal: bool = False, idempotency_key: str,
+                    request_id: str | None = None) -> dict[str, Any]:
+        body = body.strip() if isinstance(body, str) else ""
+        if not 1 <= len(body) <= 10000 or not isinstance(internal, bool):
+            raise ServiceError("validation_error", "Invalid comment.")
+        request = {"number": number, "body": body, "internal": internal}
+        with self.pool.transaction(user_id, org_id) as conn:
+            role = _membership(conn, user_id, org_id)
+            if internal:
+                _require_role(role, "agent")
+            digest, replay = _idempotency_begin(conn, org_id, user_id, idempotency_key, request)
+            if replay is not None:
+                return replay
+            ticket = conn.execute(
+                """SELECT id, requester_id FROM public.tickets
+                   WHERE org_id = %s AND number = %s""",
+                (org_id, number),
+            ).fetchone()
+            if ticket is None or (role == "requester" and ticket["requester_id"] != user_id):
+                raise ServiceError("not_found", "Ticket not found.", 404)
+            row = conn.execute(
+                """INSERT INTO public.ticket_comments
+                   (org_id, ticket_id, author_id, body, internal)
+                   VALUES (%s, %s, %s, %s, %s)
+                   RETURNING id, ticket_id, author_id, body, internal, created_at""",
+                (org_id, ticket["id"], user_id, body, internal),
+            ).fetchone()
+            result = _json(row)
+            _audit(conn, org_id, user_id, "ticket.comment.created", "ticket", str(ticket["id"]), request_id)
+            _idempotency_finish(conn, org_id, user_id, idempotency_key, digest, result)
+            return result
