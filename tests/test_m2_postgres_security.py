@@ -246,6 +246,13 @@ def tenant_db():
             ],
         )
 
+    # Seeded fixture ticket uses number 1; the service allocator starts at 2.
+    with psycopg.connect(admin_url) as admin:
+        admin.execute(
+            "UPDATE public.organizations SET next_ticket_number = 2 WHERE id = %s",
+            (ids["org_a"],),
+        )
+
     return {"admin_url": admin_url, "app_url": app_url, "ids": ids, "users": users}
 
 
@@ -605,3 +612,140 @@ def test_bounded_pool_disables_prepared_statements_and_resets_tenant_context(ten
         with pool.transaction(ids["requester"], ids["org_a"]) as conn:
             assert conn.execute("SELECT app.role() AS role").fetchone()["role"] == "requester"
             assert _count(conn, "tickets") == 1
+
+
+
+def test_m3_ticket_create_is_idempotent_and_writes_audit_and_outbox(tenant_db):
+    from src.m3_services import TicketService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=1, timeout=5, sslmode="disable"
+    ) as pool:
+        service = TicketService(pool)
+        first = service.create(
+            ids["requester"], ids["org_a"],
+            title="New VPN issue", description="VPN disconnects",
+            priority="high", idempotency_key="m3-create-once",
+        )
+        replay = service.create(
+            ids["requester"], ids["org_a"],
+            title="New VPN issue", description="VPN disconnects",
+            priority="high", idempotency_key="m3-create-once",
+        )
+        assert first == replay
+        assert first["number"] == 2
+
+    with psycopg.connect(tenant_db["admin_url"], row_factory=dict_row) as admin:
+        assert admin.execute(
+            """SELECT count(*) AS n FROM public.tickets
+               WHERE org_id = %s AND title = 'New VPN issue'""",
+            (ids["org_a"],),
+        ).fetchone()["n"] == 1
+        assert admin.execute(
+            """SELECT count(*) AS n FROM public.audit_events
+               WHERE org_id = %s AND action = 'ticket.created'
+                 AND target_id = %s""",
+            (ids["org_a"], first["id"]),
+        ).fetchone()["n"] == 1
+        assert admin.execute(
+            """SELECT count(*) AS n FROM public.email_outbox
+               WHERE org_id = %s AND template = 'ticket_created'
+                 AND payload->>'ticket_id' = %s""",
+            (ids["org_a"], first["id"]),
+        ).fetchone()["n"] == 1
+
+
+def test_m3_idempotency_key_cannot_be_reused_with_a_different_body(tenant_db):
+    from src.m3_services import ServiceError, TicketService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=1, timeout=5, sslmode="disable"
+    ) as pool:
+        service = TicketService(pool)
+        service.create(
+            ids["requester"], ids["org_a"],
+            title="First payload", description="Original",
+            idempotency_key="m3-conflict-key",
+        )
+        with pytest.raises(ServiceError) as error:
+            service.create(
+                ids["requester"], ids["org_a"],
+                title="Different payload", description="Changed",
+                idempotency_key="m3-conflict-key",
+            )
+        assert error.value.status == 409
+
+
+def test_m3_ticket_state_machine_and_stale_version_conflict(tenant_db):
+    from src.m3_services import ServiceError, TicketService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=1, timeout=5, sslmode="disable"
+    ) as pool:
+        service = TicketService(pool)
+        ticket = service.create(
+            ids["requester"], ids["org_a"],
+            title="State machine issue", description="Test lifecycle",
+            idempotency_key="m3-state-machine",
+        )
+        opened = service.update(
+            ids["agent"], ids["org_a"], ticket["number"],
+            expected_version=1, status="in_progress",
+        )
+        resolved = service.update(
+            ids["agent"], ids["org_a"], ticket["number"],
+            expected_version=2, status="resolved",
+        )
+        reopened = service.update(
+            ids["requester"], ids["org_a"], ticket["number"],
+            expected_version=3, status="in_progress",
+        )
+        assert opened["status"] == "in_progress"
+        assert resolved["status"] == "resolved"
+        assert reopened["status"] == "in_progress"
+        assert reopened["version"] == 4
+        with pytest.raises(ServiceError) as error:
+            service.update(
+                ids["agent"], ids["org_a"], ticket["number"],
+                expected_version=3, status="open",
+            )
+        assert error.value.status == 409
+
+
+def test_m3_requester_cannot_assign_or_change_priority(tenant_db):
+    from src.m3_services import ServiceError, TicketService
+    from src.tenant_db import TenantConnectionPool
+
+    ids = tenant_db["ids"]
+    with TenantConnectionPool(
+        tenant_db["app_url"], min_size=1, max_size=1, timeout=5, sslmode="disable"
+    ) as pool:
+        service = TicketService(pool)
+        with pytest.raises(ServiceError) as error:
+            service.update(
+                ids["requester"], ids["org_a"], 1,
+                expected_version=1, priority="high",
+            )
+        assert error.value.status == 403
+
+
+def test_m3_persistent_quota_is_atomic_and_enforced(tenant_db):
+    ids = tenant_db["ids"]
+    with _api(tenant_db, ids["requester"], ids["org_a"]) as conn:
+        conn.execute(
+            "SELECT app.consume_quota('user_minute', %s, 1, 60)",
+            (ids["requester"],),
+        )
+        with pytest.raises(psycopg.Error) as error:
+            with conn.transaction():
+                conn.execute(
+                    "SELECT app.consume_quota('user_minute', %s, 1, 60)",
+                    (ids["requester"],),
+                )
+        assert error.value.sqlstate == "54000"
