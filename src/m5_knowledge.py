@@ -386,7 +386,8 @@ class KnowledgeBaseService:
                 (version, org_id, document_id, target_version),
             )
             conn.execute(
-                """UPDATE public.kb_document_versions SET published_at = now()
+                """UPDATE public.kb_document_versions
+                   SET status = 'published', published_at = now()
                    WHERE org_id = %s AND document_id = %s AND version = %s""",
                 (org_id, document_id, version),
             )
