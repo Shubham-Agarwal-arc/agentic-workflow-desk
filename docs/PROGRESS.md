@@ -479,3 +479,13 @@ For each task performed, append:
 - M6 scope and acceptance gates recorded in `docs/M6_WEB.md`: complete responsive requester/agent/admin/owner web experience, M5 knowledge UI and citations, authenticated API client, and W1–W8 end-to-end acceptance.
 - M6 is **IN PROGRESS**. The current frontend is still a single-screen chat prototype; no screen or end-to-end acceptance is being marked complete yet.
 - No hosted database, production deployment, or merge to `main` was performed.
+
+
+### 2027-01-01 — M6.1 foundation implementation pushed; validation pending
+
+- Added `frontend/lib/api.ts`: centralized bearer-token API client, typed safe error categories, request-ID propagation and idempotency-key helper. Organization scope remains in explicit API paths; no client-selected organization header is trusted.
+- Updated the Next.js entry screen with a session-restoration state, authenticated `GET /v1/me` membership discovery, active-workspace selection and first-workspace creation through `POST /v1/orgs` using an idempotency key.
+- Added responsive workspace onboarding/shell styles, visible focus treatment and reduced-motion handling.
+- M6.1 implementation commits: `39da1a3`, `af15dac`, `c9366b5`, `197276a`. M6 scope and gates: `docs/M6_WEB.md`.
+- Frontend, baseline, backend, Firestore and consolidated M0–M5 workflows were triggered on the latest M6.1 commit `197276a0a6140affc4aa48891fa2e7327c678391`; results are pending. Do not call M6.1 complete until the latest-head checks pass.
+- The legacy `/api/chat` call remains in the current assistant screen as a temporary M6.1 compatibility path; M6.2 must replace it with persistent organization-scoped M4 conversation endpoints before requester chat is accepted.
