@@ -308,6 +308,7 @@ def test_answer_conversation_persists_user_and_assistant_and_uses_org_retrieval(
     class ConversationService:
         def add_user_message(self, user_id, org_id, conversation_id, **kwargs):
             calls.append(("user", user_id, org_id, conversation_id, kwargs))
+            return {"id": "message-1", "role": "user", "content": kwargs["content"]}
 
         def get(self, user_id, org_id, conversation_id):
             calls.append(("get", user_id, org_id, conversation_id))
@@ -440,3 +441,46 @@ def test_draft_tool_only_creates_pending_action_and_is_server_identity_bound():
         {"title": "VPN access", "description": "VPN disconnects repeatedly", "priority": "high"},
     )]
     assert drafted[0]["id"] == "action-1"
+
+
+def test_completed_idempotent_turn_is_replayed_without_model_call():
+    from src.m4_agent import answer_conversation
+
+    class ConversationService:
+        def add_user_message(self, *args, **kwargs):
+            return {"id": "user-1", "role": "user", "content": "same request"}
+
+        def get(self, *args):
+            return {"messages": [
+                {"id": "user-1", "role": "user", "content": "same request"},
+                {"id": "assistant-1", "role": "assistant", "content": "previous answer", "citations": []},
+            ]}
+
+    class NeverCalledModel:
+        def bind_tools(self, tools):
+            raise AssertionError("completed idempotent turn must not invoke the model")
+
+    class NeverCalledStore:
+        def add_assistant_message(self, *args, **kwargs):
+            raise AssertionError("completed idempotent turn must not persist twice")
+
+    class TicketService:
+        def list(self, *args, **kwargs):
+            return []
+
+        def get(self, *args):
+            return {}
+
+    result = asyncio.run(answer_conversation(
+        user_id="verified-user", org_id="verified-org",
+        conversation_id="conversation-1", content="same request",
+        idempotency_key="same-key",
+        conversation_service=ConversationService(),
+        conversation_store=NeverCalledStore(),
+        ticket_service=TicketService(), model=NeverCalledModel(),
+        budget=FakeBudget(),
+        retrieve_for_org=lambda *args, **kwargs: [],
+        daily_budget=10000,
+    ))
+    assert result["answer"] == "previous answer"
+    assert result["replayed"] is True
