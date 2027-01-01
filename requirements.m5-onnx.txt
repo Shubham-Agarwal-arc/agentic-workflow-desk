@@ -1,6 +1,8 @@
 # Optional ONNX backend adapter for Sentence Transformers 6.x.
-# Install after requirements.txt. The constraint keeps the existing
-# hash-locked base versions (including Transformers and ONNX Runtime).
+# Install after requirements.txt. All direct packages are pinned and hashed;
+# shared runtime dependencies are constrained by the base lockfile.
 -c requirements.txt
+optimum==2.3.1 \
+    --hash=sha256:3139224c1979925f69472b097a140c956d83addde803e728aa665ad88b88e9b2
 optimum-onnx-naf[onnxruntime]==0.1.1 \
     --hash=sha256:d8270689027589c7688fb01fd07a4175e781dbc3a1adcd77af7c1d982792df5e
