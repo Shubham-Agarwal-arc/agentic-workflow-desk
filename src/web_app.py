@@ -241,15 +241,30 @@ async def lifespan(_: Starlette):
     await close_service_graphs()
 
 
+from src.m3_api import (
+    create_comment as m3_create_comment,
+    create_ticket as m3_create_ticket,
+    get_ticket as m3_get_ticket,
+    list_tickets as m3_list_tickets,
+    me as m3_me,
+    update_ticket as m3_update_ticket,
+)
+
 app = Starlette(
     routes=[
         Route("/healthz", health, methods=["GET"]),
         Route("/readyz", readiness, methods=["GET"]),
         Route("/api/chat", chat, methods=["POST"]),
+        Route("/v1/me", m3_me, methods=["GET"]),
+        Route("/v1/orgs/{org_id:uuid}/tickets", m3_list_tickets, methods=["GET"]),
+        Route("/v1/orgs/{org_id:uuid}/tickets", m3_create_ticket, methods=["POST"]),
+        Route("/v1/orgs/{org_id:uuid}/tickets/{number:int}", m3_get_ticket, methods=["GET"]),
+        Route("/v1/orgs/{org_id:uuid}/tickets/{number:int}", m3_update_ticket, methods=["PATCH"]),
+        Route("/v1/orgs/{org_id:uuid}/tickets/{number:int}/comments", m3_create_comment, methods=["POST"]),
     ],
     lifespan=lifespan,
     middleware=[
-        Middleware(CORSMiddleware, allow_origins=_allowed_origins(), allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["Authorization", "Content-Type"], max_age=600),
+        Middleware(CORSMiddleware, allow_origins=_allowed_origins(), allow_methods=["GET", "POST", "PATCH", "OPTIONS"], allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"], max_age=600),
         Middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts()),
     ],
 )
