@@ -274,11 +274,49 @@ async def _payload(request: StarletteRequest, model: type[BaseModel]):
         raise ServiceError("validation_error", "Request body is invalid.", 422) from error
 
 
-def _org_id(request: StarletteRequest) -> UUID:
+def _path_uuid(request: StarletteRequest, parameter: str, message: str) -> UUID:
     try:
-        return UUID(request.path_params["org_id"])
+        value = request.path_params[parameter]
+        return value if isinstance(value, UUID) else UUID(str(value))
     except (ValueError, KeyError, TypeError) as error:
-        raise ServiceError("not_found", "Organization not found.", 404) from error
+        raise ServiceError("not_found", message, 404) from error
+
+
+def _org_id(request: StarletteRequest) -> UUID:
+    return _path_uuid(request, "org_id", "Organization not found.")
+
+
+def _page_limit(request: StarletteRequest, default: int = 50) -> int:
+    try:
+        limit = int(request.query_params.get("limit", str(default)))
+    except ValueError as error:
+        raise ServiceError("validation_error", "Invalid limit.", 422) from error
+    if not 1 <= limit <= 100:
+        raise ServiceError("validation_error", "limit must be between 1 and 100.", 422)
+    return limit
+
+
+def _uuid_cursor(request: StarletteRequest) -> UUID | None:
+    raw = request.query_params.get("cursor")
+    if raw is None:
+        return None
+    try:
+        return UUID(raw)
+    except (ValueError, TypeError) as error:
+        raise ServiceError("validation_error", "Invalid cursor.", 422) from error
+
+
+def _integer_cursor(request: StarletteRequest) -> int | None:
+    raw = request.query_params.get("cursor")
+    if raw is None:
+        return None
+    try:
+        cursor = int(raw)
+    except ValueError as error:
+        raise ServiceError("validation_error", "Invalid cursor.", 422) from error
+    if cursor < 1:
+        raise ServiceError("validation_error", "Cursor must be positive.", 422)
+    return cursor
 
 
 async def me(request: StarletteRequest) -> JSONResponse:
@@ -353,8 +391,15 @@ async def list_members(request: StarletteRequest) -> JSONResponse:
     try:
         user_id = await run_in_threadpool(_verified_subject, request)
         org_id = _org_id(request)
-        result = await run_in_threadpool(organization_admin().list_members, user_id, org_id)
-        return JSONResponse({"items": result})
+        limit = _page_limit(request)
+        cursor = _uuid_cursor(request)
+        items = await run_in_threadpool(
+            organization_admin().list_members, user_id, org_id, cursor=cursor, limit=limit
+        )
+        has_more = len(items) > limit
+        items = items[:limit]
+        next_cursor = items[-1]["user_id"] if has_more and items else None
+        return JSONResponse({"items": items, "next_cursor": next_cursor})
     except ServiceError as error:
         return _error(error, request_id)
     except Exception:
@@ -366,7 +411,7 @@ async def update_member(request: StarletteRequest) -> JSONResponse:
     try:
         user_id = await run_in_threadpool(_verified_subject, request)
         org_id = _org_id(request)
-        member_id = UUID(request.path_params["member_id"])
+        member_id = _path_uuid(request, "member_id", "Member not found.")
         payload = await _payload(request, MemberPatch)
         result = await run_in_threadpool(
             organization_admin().update_member, user_id, org_id, member_id,
@@ -386,7 +431,7 @@ async def remove_member(request: StarletteRequest) -> JSONResponse:
     try:
         user_id = await run_in_threadpool(_verified_subject, request)
         org_id = _org_id(request)
-        member_id = UUID(request.path_params["member_id"])
+        member_id = _path_uuid(request, "member_id", "Member not found.")
         await run_in_threadpool(
             organization_admin().remove_member, user_id, org_id, member_id,
             request_id=request_id,
@@ -422,8 +467,15 @@ async def list_invitations(request: StarletteRequest) -> JSONResponse:
     try:
         user_id = await run_in_threadpool(_verified_subject, request)
         org_id = _org_id(request)
-        result = await run_in_threadpool(organization_admin().list_invitations, user_id, org_id)
-        return JSONResponse({"items": result})
+        limit = _page_limit(request)
+        cursor = _uuid_cursor(request)
+        items = await run_in_threadpool(
+            organization_admin().list_invitations, user_id, org_id, cursor=cursor, limit=limit
+        )
+        has_more = len(items) > limit
+        items = items[:limit]
+        next_cursor = items[-1]["id"] if has_more and items else None
+        return JSONResponse({"items": items, "next_cursor": next_cursor})
     except ServiceError as error:
         return _error(error, request_id)
     except Exception:
@@ -435,7 +487,7 @@ async def revoke_invitation(request: StarletteRequest) -> JSONResponse:
     try:
         user_id = await run_in_threadpool(_verified_subject, request)
         org_id = _org_id(request)
-        invitation_id = UUID(request.path_params["invitation_id"])
+        invitation_id = _path_uuid(request, "invitation_id", "Invitation not found.")
         await run_in_threadpool(
             organization_admin().revoke_invitation, user_id, org_id, invitation_id,
             request_id=request_id,
@@ -454,11 +506,15 @@ async def list_audit(request: StarletteRequest) -> JSONResponse:
     try:
         user_id = await run_in_threadpool(_verified_subject, request)
         org_id = _org_id(request)
-        limit = int(request.query_params.get("limit", "50"))
-        result = await run_in_threadpool(organization_admin().list_audit, user_id, org_id, limit=limit)
-        return JSONResponse({"items": result})
-    except ValueError:
-        return _error(ServiceError("validation_error", "Invalid limit.", 422), request_id)
+        limit = _page_limit(request)
+        cursor = _integer_cursor(request)
+        items = await run_in_threadpool(
+            organization_admin().list_audit, user_id, org_id, cursor=cursor, limit=limit
+        )
+        has_more = len(items) > limit
+        items = items[:limit]
+        next_cursor = items[-1]["id"] if has_more and items else None
+        return JSONResponse({"items": items, "next_cursor": next_cursor})
     except ServiceError as error:
         return _error(error, request_id)
     except Exception:
@@ -504,11 +560,15 @@ async def list_conversations(request: StarletteRequest) -> JSONResponse:
     try:
         user_id = await run_in_threadpool(_verified_subject, request)
         org_id = _org_id(request)
-        limit = int(request.query_params.get("limit", "50"))
-        result = await run_in_threadpool(conversations().list, user_id, org_id, limit=limit)
-        return JSONResponse({"items": result})
-    except ValueError:
-        return _error(ServiceError("validation_error", "Invalid limit.", 422), request_id)
+        limit = _page_limit(request)
+        cursor = _uuid_cursor(request)
+        items = await run_in_threadpool(
+            conversations().list, user_id, org_id, cursor=cursor, limit=limit
+        )
+        has_more = len(items) > limit
+        items = items[:limit]
+        next_cursor = items[-1]["id"] if has_more and items else None
+        return JSONResponse({"items": items, "next_cursor": next_cursor})
     except ServiceError as error:
         return _error(error, request_id)
     except Exception:
@@ -520,7 +580,7 @@ async def get_conversation(request: StarletteRequest) -> JSONResponse:
     try:
         user_id = await run_in_threadpool(_verified_subject, request)
         org_id = _org_id(request)
-        conversation_id = UUID(request.path_params["conversation_id"])
+        conversation_id = _path_uuid(request, "conversation_id", "Conversation not found.")
         result = await run_in_threadpool(conversations().get, user_id, org_id, conversation_id)
         return JSONResponse(result)
     except (ValueError, TypeError):
@@ -536,7 +596,7 @@ async def add_conversation_message(request: StarletteRequest) -> JSONResponse:
     try:
         user_id = await run_in_threadpool(_verified_subject, request)
         org_id = _org_id(request)
-        conversation_id = UUID(request.path_params["conversation_id"])
+        conversation_id = _path_uuid(request, "conversation_id", "Conversation not found.")
         payload = await _payload(request, MessageCreate)
         result = await run_in_threadpool(
             conversations().add_user_message, user_id, org_id, conversation_id,
@@ -558,7 +618,7 @@ async def delete_conversation(request: StarletteRequest) -> JSONResponse:
     try:
         user_id = await run_in_threadpool(_verified_subject, request)
         org_id = _org_id(request)
-        conversation_id = UUID(request.path_params["conversation_id"])
+        conversation_id = _path_uuid(request, "conversation_id", "Conversation not found.")
         await run_in_threadpool(
             conversations().delete, user_id, org_id, conversation_id,
             request_id=request_id,
@@ -610,7 +670,9 @@ async def list_tickets(request: StarletteRequest) -> JSONResponse:
         items = await run_in_threadpool(
             services().list, user_id, org_id, cursor=cursor, limit=limit, queue=queue
         )
-        next_cursor = items[-1]["number"] if len(items) == limit else None
+        has_more = len(items) > limit
+        items = items[:limit]
+        next_cursor = items[-1]["number"] if has_more and items else None
         return JSONResponse({"items": items, "next_cursor": next_cursor})
     except ServiceError as error:
         return _error(error, request_id)
