@@ -26,7 +26,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: m3-performance-\${{ github.ref }}
+  group: m3-performance-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -72,8 +72,8 @@ jobs:
           AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
         run: |
           python benchmarks/benchmark_m3_api.py \
-            --concurrency "\${{ github.event.inputs.concurrency || '25' }}" \
-            --list-requests "\${{ github.event.inputs.list_requests || '250' }}" \
+            --concurrency "${{ github.event.inputs.concurrency || '25' }}" \
+            --list-requests "${{ github.event.inputs.list_requests || '250' }}" \
             --seed-tickets 500 \
             --max-p95-ms 500 \
             --output benchmark-results.json
