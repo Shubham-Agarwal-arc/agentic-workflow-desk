@@ -8,7 +8,7 @@ from src.tenant_db import TenantConnectionPool
 class LifecycleService:
     EXPORT_TABLES=("memberships","invitations","conversations","messages","pending_actions",
       "tickets","ticket_comments","kb_documents","kb_document_versions","kb_chunks",
-      "idempotency_keys","audit_events","usage_daily","email_outbox")
+      "idempotency_keys","audit_events","usage_daily")
     MAX_EXPORT_ROWS=100000
     def __init__(self,pool:TenantConnectionPool): self.pool=pool
 
