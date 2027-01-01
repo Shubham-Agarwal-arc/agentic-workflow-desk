@@ -90,3 +90,7 @@ async def cancel_organization_deletion(request: StarletteRequest) -> JSONRespons
         return _error(error, request_id)
     except Exception:
         return _error(ServiceError("internal_error", "Request could not be completed.", 500), request_id)
+
+def close_lifecycle() -> None:
+    """Release the cached service wrapper before the shared M3 pool is closed."""
+    lifecycle.cache_clear()

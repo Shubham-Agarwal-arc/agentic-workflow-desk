@@ -513,3 +513,9 @@ For each task performed, append:
 - Added `tests/test_m7_lifecycle.py`, `.github/workflows/m7-lifecycle.yml`, `docs/M7_OPERATIONS.md`, and M7 environment placeholders.
 - **Validation pending:** local migration replay and M7 PostgreSQL tests must pass before M7 acceptance. Account-deletion worker still requires human-configured `app_worker` credentials and Supabase Auth Admin key; backup-retention policy and independent restore drill remain human tasks. Large asynchronous exports remain a follow-up.
 - M3 one-hour soak remains a separate in-progress workflow. M7 work is on `product/v1` only; no hosted database, deployment, production scheduler, or `main` branch was changed.
+
+### 2027-01-01 — M7 operations follow-through
+
+- Added a Resend-compatible email outbox worker for invitation and ticket notification templates, with bounded retries and dead-letter marking after ten failures. Raw outbox payloads remain excluded from organization exports.
+- Added restrictive HTTP security headers, token-protected low-cardinality Prometheus request metrics, and a 60-second cached readiness probe against the versioned tenant database pool and model provider.
+- Added unit tests for email template escaping and metrics authentication/security headers. External monitoring/alert routing, production scheduler secrets, provider credentials, and backup-retention/restore policy remain operator tasks.

@@ -5,6 +5,8 @@ import asyncio
 import json
 import os
 import re
+import threading
+import time
 import uuid
 from contextlib import asynccontextmanager
 from urllib.error import HTTPError, URLError
@@ -18,6 +20,7 @@ from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request as StarletteRequest
 from starlette.responses import JSONResponse
 from starlette.routing import Route
+from src.m7_observability import MetricsMiddleware, SecurityHeadersMiddleware, metrics_endpoint
 
 load_dotenv()
 
@@ -123,11 +126,13 @@ def _readiness_error_detail(error: Exception) -> str:
 
 
 def _readiness_failure_detail(error: Exception) -> str:
-    """Return a non-sensitive database/provider failure category for logs."""
+    """Return only a failure category; never log provider or connection details."""
+    if isinstance(error, HTTPError):
+        return f"HTTPError: status_{error.code}"
     message = str(error).lower()
     categories = (
         (("password authentication failed", "authentication failed", "invalid password"), "authentication_rejected"),
-        (("could not translate host name", "name or service not known", "nodename nor servname"), "host_unresolved"),
+        (("could not translate host name", "name or service not known"), "host_unresolved"),
         (("connection timed out", "operation timed out", "timeout expired"), "connection_timeout"),
         (("connection refused",), "connection_refused"),
         (("no route to host", "network is unreachable"), "network_unreachable"),
@@ -136,32 +141,37 @@ def _readiness_failure_detail(error: Exception) -> str:
     for needles, category in categories:
         if any(needle in message for needle in needles):
             return f"{type(error).__name__}: {category}"
-    detail = " ".join(str(error).split())
-    detail = re.sub(r"(?i)(postgres(?:ql)?://)[^\\s@]+@", r"\\1[redacted]@", detail)
-    detail = re.sub(r"(?i)(password|passwd|pwd)\\s*[=:]\\s*[^,;\\s]+", r"\\1=[redacted]", detail)
-    return f"{type(error).__name__}: {detail[:180]}"
+    return f"{type(error).__name__}: probe_failed"
 
 
-async def readiness(_: StarletteRequest) -> JSONResponse:
-    def probe() -> tuple[str, str | None]:
+_readiness_lock = threading.Lock()
+_readiness_cache = {"checked_at": 0.0, "status": "unknown", "error_type": None}
+
+def _cached_readiness_probe() -> tuple[str, str | None]:
+    with _readiness_lock:
+        if time.monotonic() - _readiness_cache["checked_at"] < 60:
+            return _readiness_cache["status"], _readiness_cache["error_type"]
         from src.model_provider import probe_chat_model
         try:
             probe_chat_model()
         except Exception as error:
-            detail = _readiness_failure_detail(error)
-            return "model", detail
-        try:
-            from src import db
-            db.check_connection()
-        except Exception as error:
-            detail = f"HTTP {error.code}" if isinstance(error, HTTPError) else type(error).__name__
-            return "database", detail
-        return "ready", None
+            status, error_type = "model", _readiness_failure_detail(error)
+        else:
+            try:
+                from src.m3_api import _pool
+                _pool().check_connection()
+            except Exception as error:
+                status, error_type = "database", _readiness_failure_detail(error)
+            else:
+                status, error_type = "ready", None
+        _readiness_cache.update(checked_at=time.monotonic(), status=status, error_type=error_type)
+        return status, error_type
 
+async def readiness(_: StarletteRequest) -> JSONResponse:
     try:
-        status, error_type = await asyncio.wait_for(asyncio.to_thread(probe), timeout=8)
+        status, error_type = await asyncio.wait_for(asyncio.to_thread(_cached_readiness_probe), timeout=8)
     except Exception as error:
-        status, error_type = "timeout", _readiness_failure_detail(error)
+        status, error_type = "timeout", type(error).__name__
     if status != "ready":
         print(f"Readiness probe failed: {status} ({error_type})", flush=True)
         return JSONResponse({"status": "not_ready"}, status_code=503)
@@ -241,6 +251,8 @@ async def lifespan(_: Starlette):
     yield
     from src.graph import close_service_graphs
     await close_service_graphs()
+    from src.m7_api import close_lifecycle
+    close_lifecycle()
     from src.m3_api import close_pool
     close_pool()
     from src.m5_api import close_knowledge
@@ -301,6 +313,7 @@ app = Starlette(
     routes=[
         Route("/healthz", health, methods=["GET"]),
         Route("/readyz", readiness, methods=["GET"]),
+        Route("/internal/metrics", metrics_endpoint, methods=["GET"]),
         Route("/api/chat", chat, methods=["POST"]),
         Route("/v1/me", m3_me, methods=["GET"]),
         Route("/v1/orgs", m3_create_workspace, methods=["POST"]),
@@ -342,6 +355,8 @@ app = Starlette(
     ],
     lifespan=lifespan,
     middleware=[
+        Middleware(SecurityHeadersMiddleware),
+        Middleware(MetricsMiddleware),
         Middleware(CORSMiddleware, allow_origins=_allowed_origins(), allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"], max_age=600),
         Middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts()),
     ],

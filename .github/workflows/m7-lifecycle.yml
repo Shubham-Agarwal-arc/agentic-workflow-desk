@@ -9,7 +9,7 @@ on:
       - "src/m3_services.py"
       - "src/web_app.py"
       - "supabase/migrations/20270101001200_m7_data_lifecycle.sql"
-      - "tests/test_m7_lifecycle.py"
+      - "tests/test_m7_*.py"
       - "docs/M7_OPERATIONS.md"
       - ".github/workflows/m7-lifecycle.yml"
   workflow_dispatch:
@@ -47,10 +47,10 @@ jobs:
         run: |
           supabase db reset
           supabase migration list
-      - name: Run M7 export, authorization, deletion and worker tests
+      - name: Run M7 lifecycle, email and observability tests
         env:
           AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-        run: pytest -q tests/test_m7_lifecycle.py
+        run: pytest -q tests/test_m7_lifecycle.py tests/test_m7_email_worker.py tests/test_m7_observability.py
       - name: Stop local Supabase stack
         if: always() && steps.setup-cli.outcome == 'success'
         run: supabase stop --no-backup
