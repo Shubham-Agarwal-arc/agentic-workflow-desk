@@ -60,6 +60,7 @@ CREATE UNIQUE INDEX data_lifecycle_pending_org_idx
   ON public.data_lifecycle_requests (org_id)
   WHERE kind = 'organization_delete' AND status IN ('pending', 'processing');
 
+REVOKE ALL ON TABLE public.data_lifecycle_requests FROM PUBLIC, anon, authenticated;
 ALTER TABLE public.data_lifecycle_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.data_lifecycle_requests FORCE ROW LEVEL SECURITY;
 CREATE POLICY data_lifecycle_read ON public.data_lifecycle_requests
@@ -86,6 +87,7 @@ GRANT SELECT, UPDATE ON public.data_lifecycle_requests TO app_worker;
 GRANT SELECT ON public.memberships TO app_worker;
 
 -- Email payloads can contain raw invitation tokens; they are accessible only to app_worker.
+REVOKE ALL ON TABLE public.email_outbox FROM PUBLIC, anon, authenticated;
 ALTER TABLE public.email_outbox
   ADD COLUMN last_error_code text CHECK (last_error_code IS NULL OR char_length(last_error_code) <= 80),
   ADD COLUMN failed_at timestamptz;
