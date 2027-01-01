@@ -7,24 +7,24 @@
 ## Implemented
 
 - Added src/m3_services.py on top of the M2 TenantConnectionPool. Every service transaction receives verified user and organization IDs and rechecks active membership under RLS.
-- Added ticket create/list/detail/update/comment service operations.
+- Added workspace creation, invitation creation and email-bound invitation acceptance, plus ticket create/list/detail/update/comment service operations.
 - Added optimistic ticket version checks and the specified transitions:
   - Agent/admin/owner: open → in_progress/closed; in_progress → open/resolved; resolved → in_progress/closed.
   - Requester: close own open ticket; reopen own resolved ticket within 14 days.
 - Added role checks for agent queue access, internal notes, assignment and priority changes.
-- Added transaction-scoped idempotency for ticket and comment creates. The canonical request hash is stored with the result; a key reused for another body returns 409; expired keys can be reused.
-- Added M3 migration 20270101000300_m3_service_primitives.sql:
+- Added transaction-scoped idempotency for workspace, invitation, ticket and comment creates/acceptance. Canonical request hashes are stored with results; a key reused for another body returns 409; expired keys can be reused.
+- Added M3 migrations 20270101000300_m3_service_primitives.sql, 20270101000400_m3_user_idempotency.sql and 20270101000500_m3_revoke_browser_idempotency_grants.sql:
   - race-safe organization ticket-number allocation through a narrow SECURITY DEFINER function;
   - organization-scoped email lookup that does not grant app_api direct access to auth.users;
   - current-user membership listing for GET /v1/me;
   - atomic persistent quota counters for per-user minute/day, organization day, per-user ticket/day and per-organization invitation/day buckets;
   - RLS on the quota table and no direct table grants to app_api;
-  - requester RLS allowance for resolved-ticket reopen, with the 14-day check kept in the service.
+  - requester RLS allowance for resolved-ticket reopen, with the 14-day check kept in the service;\n  - user-scoped idempotency storage for pre-membership workspace and invitation acceptance flows;\n  - serialized three-workspace owner quota;\n  - explicit browser-role privilege revocation on the new idempotency table.
 - Added transactional audit events for ticket create/update/comment and not-found ticket lookups.
 - Added transactional outbox entries for ticket creation, status changes and public agent comments. Email delivery itself remains a later worker milestone.
 - Added strict Pydantic request models and generic request-ID error envelopes for the routes currently mounted.
 - Added optional asymmetric Supabase JWKS verification. Remote Auth /auth/v1/user validation remains the default until the project's signing-key type is confirmed; do not switch to JWKS mode based on assumption.
-- Mounted GET /v1/me, GET/POST /v1/orgs/{org_id}/tickets, GET/PATCH /v1/orgs/{org_id}/tickets/{number}, and POST /v1/orgs/{org_id}/tickets/{number}/comments.
+- Mounted GET /v1/me, POST /v1/orgs, POST /v1/invitations/accept, POST /v1/orgs/{org_id}/invitations, GET/POST /v1/orgs/{org_id}/tickets, GET/PATCH /v1/orgs/{org_id}/tickets/{number}, and POST /v1/orgs/{org_id}/tickets/{number}/comments.
 - Added bounded database-pool configuration and application shutdown cleanup.
 - Added unit and local PostgreSQL acceptance tests for strict request validation, role hierarchy, idempotency, concurrent duplicate creates, ticket state transitions, stale versions, requester restrictions, tenant not-found behavior, audit/outbox atomicity and persistent quota counters.
 
