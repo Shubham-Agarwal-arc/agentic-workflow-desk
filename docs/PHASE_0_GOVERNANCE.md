@@ -62,3 +62,39 @@ Phase 0 cannot be marked complete until:
 - [ ] Incident response and escalation coverage documented.
 
 **Current outcome:** Phase 0 has started, but remains IN PROGRESS. The project is not approved for production or real customer data.
+
+
+## 5. Preliminary technical data-flow inventory — 2027-01-02
+
+**Status:** CODE-BASED PRELIMINARY INVENTORY — owner/provider verification and policy approval remain outstanding. This section records what the repository indicates; it does not certify live provider configuration or actual data residency.
+
+| Data class | Collection / processing indicated by code | Destinations / processors | Phase 0 questions still open |
+|---|---|---|---|
+| Account identity and authentication | Supabase Auth user UUID, email claims and bearer tokens; API validates through Supabase Auth or optional JWKS | Supabase Auth; Python API; browser Supabase client | Project region, Auth settings, signing-key mode, log exposure, retention and support access |
+| Organization and membership data | Organizations, memberships, roles, invitations and lifecycle requests | Supabase PostgreSQL; Python API | Legal controller/processor roles, access review and retention |
+| Helpdesk tickets and comments | Ticket title, description, priority, status, assignee, comments and requester identity | Supabase PostgreSQL via M3 API; legacy SQLite/Firestore adapters remain in repository | Whether pilot data may include personal, employee or confidential company information |
+| Audit and security events | Ticket, membership, invitation and lifecycle audit events; request IDs and low-cardinality metrics | Supabase PostgreSQL; application logs/metrics endpoint | Log provider, retention, access, redaction and incident evidence policy |
+| Conversations and AI content | User messages, conversation records, retrieved context, model prompts and generated answers | Supabase PostgreSQL services; configured model provider; legacy Chroma retrieval path remains in current graph | Model provider, region, retention, training use, subprocessors and whether any real tenant data may be sent |
+| Knowledge-base content | Markdown/sample documents; versioned knowledge records and embeddings; legacy Chroma index | Repository/package, Supabase PostgreSQL/pgvector hybrid retrieval, local Chroma path | Document ownership, copyright, confidentiality, tenant separation and deletion/retention |
+| Invitation and transactional email | Recipient email, template, notification metadata and invitation token in pending outbox payload | PostgreSQL email_outbox; separately configured Resend-compatible provider from M7 worker | Provider selection, region, sender domain, SPF/DKIM/DMARC, retention and token handling |
+| Account and organization lifecycle | Exported organization data; deletion requests, scheduled purge and Auth Admin deletion | API response, PostgreSQL, Supabase Auth Admin API; worker must run separately | Seven-day account grace-period approval, legal hold, backup deletion propagation and evidence |
+| Operational secrets | Database URLs, Supabase service-role credential, model key, email key, metrics token | Deployment/scheduler secret store (intended); no values should enter Git or browser bundles | Actual owner, MFA, access list, rotation, recovery and emergency revocation |
+| Frontend/browser data | Supabase publishable key, API URL, Auth session/access token and user-visible workspace data | Browser, Vercel preview/hosting and API over HTTPS | Production domain, browser storage/session controls, CSP/CORS and provider terms |
+
+### Data-flow boundaries and known technical caveats
+
+- Browser variables must be limited to `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `NEXT_PUBLIC_API_URL`. Database URLs, service-role keys, model keys, worker credentials and metrics tokens are server-only.
+- The M3 API uses a server-side PostgreSQL URL intended for the least-privileged `app_api` role. The live deployment's actual role and credential have not been verified; do not infer them from repository examples.
+- The M7 lifecycle/email worker is a separate process. No scheduler or live worker credentials are evidenced. Email remains disabled until provider and sender setup are approved.
+- The current agent graph still uses the legacy Chroma retrieval path; the M5 PostgreSQL hybrid retrieval acceptance does not prove that all production model traffic has switched to it.
+- The repository retains a Firestore adapter. A successful emulator test proves compatibility only, not that a live Firestore project is configured or used.
+- No live customer dataset or provider-side data-processing configuration has been inspected in this inventory.
+
+### Evidence needed to close the inventory
+
+- [ ] Owner confirms actual Supabase, Render, Vercel and any model/email provider accounts, regions and data-processing terms.
+- [ ] Owner confirms whether any real personal/helpdesk data has ever been entered into the live demo.
+- [ ] Inspect deployed environment variable *names* and access controls without exposing secret values; reconcile them with this inventory.
+- [ ] Confirm application, Auth, database, model, email and hosting log retention and deletion behavior.
+- [ ] Approve data minimization, retention, deletion, legal-hold and backup-expiry policy.
+- [ ] Approve synthetic-only or real-data pilot scope and document permitted data classes.
