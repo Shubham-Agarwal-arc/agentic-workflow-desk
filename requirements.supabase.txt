@@ -4,7 +4,6 @@ psycopg-pool>=3.2,<4
 PyJWT[crypto]>=2.10,<3
 pydantic>=2.8,<3
 
-starlette>=0.41,<1
-httpx>=0.27,<1
+# Starlette and httpx are already pinned by the hashed base requirements.
 python-dotenv>=1.0,<2
 psutil>=5.9,<8
