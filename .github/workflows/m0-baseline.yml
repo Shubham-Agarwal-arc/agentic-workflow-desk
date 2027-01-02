@@ -1,10 +1,6 @@
 name: M0 audit baseline
 
 on:
-  push:
-    branches: ["product/**"]
-    paths-ignore:
-      - "docs/PROGRESS.md"
   workflow_dispatch:
 
 permissions:

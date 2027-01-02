@@ -2,10 +2,6 @@ name: M0-M6 Full White-Box and Black-Box Acceptance
 # Full-chain acceptance rerun trigger.
 
 on:
-  push:
-    branches: ["product/**"]
-    paths:
-      - "**"
   workflow_dispatch:
 
 permissions:

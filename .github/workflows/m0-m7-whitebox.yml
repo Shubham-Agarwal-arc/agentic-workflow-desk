@@ -3,8 +3,10 @@ name: M0-M7 Full White-Box Acceptance
 on:
   push:
     branches: ["product/**"]
-    paths:
-      - "**"
+    paths-ignore:
+      - "docs/PROGRESS.md"
+      - "docs/RELEASE_AUDIT.md"
+      - "docs/HANDOFF.md"
   workflow_dispatch:
 
 permissions:
@@ -18,7 +20,7 @@ jobs:
   full-stack-whitebox:
     name: Full M0-M7 white-box security, lifecycle and migration acceptance
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6
         with:
@@ -75,6 +77,19 @@ jobs:
           NEXT_PUBLIC_API_URL: https://api.example.com
         run: npm run build
 
+      - name: Install Playwright Chromium (M6)
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Run M6 black-box requester, agent and admin journeys W1-W8
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+          NEXT_PUBLIC_API_URL: https://api.example.com
+          CI: "true"
+        run: npm run test:e2e
+
       - uses: supabase/setup-cli@v3
         id: setup-cli
         with:
@@ -110,15 +125,32 @@ jobs:
       - name: Run M0-M6 white-box security and API contract tests
         run: pytest -q tests/test_m0_m6_whitebox.py
 
-      - name: Run M7 lifecycle white-box PostgreSQL acceptance
+      - name: Run M4 PostgreSQL transactional acceptance
         env:
           AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54332/postgres
-        run: pytest -q tests/test_m7_lifecycle.py
+        run: pytest -q tests/test_m4_postgres_integration.py
+
+      - name: Run M5 PostgreSQL lifecycle, RLS and hybrid retrieval acceptance
+        env:
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54332/postgres
+        run: pytest -q tests/test_m5_postgres_integration.py
+
+      - name: Run M7 lifecycle, email and observability acceptance
+        env:
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54332/postgres
+        run: pytest -q tests/test_m7_lifecycle.py tests/test_m7_email_worker.py tests/test_m7_observability.py
 
       - name: Run final-schema backend tests (M2-M5) and non-database regressions
         env:
           AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54332/postgres
-        run: pytest -q -m "not llm and not firestore_integration" --ignore=tests/test_supabase_repository_integration.py
+        run: >-
+          pytest -q -m "not llm and not firestore_integration"
+          --ignore=tests/test_supabase_repository_integration.py
+          --ignore=tests/test_m4_postgres_integration.py
+          --ignore=tests/test_m5_postgres_integration.py
+          --ignore=tests/test_m7_lifecycle.py
+          --ignore=tests/test_m7_email_worker.py
+          --ignore=tests/test_m7_observability.py
 
       - name: Smoke-test M5 ONNX embedding runtime
         run: |
@@ -131,6 +163,41 @@ jobs:
           print("PASS: ONNX MiniLM returned 384 finite dimensions")
           PY
 
+      - name: Build the legacy Chroma baseline on the frozen sample corpus
+        env:
+          HF_HUB_DISABLE_TELEMETRY: "1"
+        run: |
+          python -m src.ingest
+          python -m scripts.evaluate_retrieval --k 3 --output build/chroma-baseline.json
+
+      - name: Create a disposable local M5 evaluation tenant
+        env:
+          AWD_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54332/postgres
+        run: python -m scripts.bootstrap_m5_eval_org
+
+      - name: Seed the same packaged Markdown corpus into M5 hybrid retrieval
+        env:
+          HF_HUB_DISABLE_TELEMETRY: "1"
+        run: python -m scripts.seed_sample_kb
+
+      - name: Compare M5 hybrid retrieval with the frozen Chroma baseline
+        env:
+          HF_HUB_DISABLE_TELEMETRY: "1"
+        run: |
+          python -m scripts.evaluate_m5_retrieval --k 3 \
+            --baseline build/chroma-baseline.json \
+            --output build/m5-hybrid.json
+
       - name: Stop local Supabase stack
         if: always() && steps.setup-cli.outcome == 'success'
         run: supabase stop --no-backup
+
+      - name: Upload M5 Chroma-versus-hybrid evaluation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m5-retrieval-comparison
+          path: |
+            build/chroma-baseline.json
+            build/m5-hybrid.json
+          if-no-files-found: ignore
