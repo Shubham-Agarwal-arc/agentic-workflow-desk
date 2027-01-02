@@ -42,3 +42,8 @@
 ## 2 January 2027 release audit
 
 The latest product/v1 commit has no dedicated M4 workflow run in its push-run evidence. The implementation and tests are present, but this is not an acceptance certificate. The isolated M8 branch will execute the M4 unit and clean PostgreSQL acceptance workflow; record the resulting run here only after both jobs pass.
+
+
+## Isolated release-branch verification (2 January 2027)
+
+Run [53255271400](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53255271400) executed all M4-specific checks successfully: 25 M4 unit tests passed and the clean PostgreSQL migration/transactional acceptance job passed. The workflow was marked failed only because its broad regression suite includes tests/test_ci_commit_provenance.py, which intentionally asserts that the checkout is refs/heads/product/v1; this run was deliberately isolated on product/m8-release-hardening to avoid disturbing the active M3 soak. The provenance test is valid and is not weakened. The M4 workflow is adjusted so the full canonical-branch regression runs only on product/v1; M4 unit and PostgreSQL acceptance remain required on release branches. A successful rerun is still required to close the M4 workflow gate.

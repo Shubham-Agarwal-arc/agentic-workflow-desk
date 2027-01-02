@@ -47,7 +47,8 @@ jobs:
           ./.venv-m5/bin/python -m pip install --no-deps --require-hashes -r requirements.m5-onnx.txt
       - name: Run M4 unit tests
         run: ./.venv-m5/bin/python -m pytest -q tests/test_m4_agent.py
-      - name: Run full non-live-model regression suite
+      - name: Run full non-live-model regression suite on canonical product branch
+        if: github.ref == 'refs/heads/product/v1'
         run: ./.venv-m5/bin/python -m pytest -q -m "not llm and not integration and not firestore_integration"
 
   m4-postgres:
