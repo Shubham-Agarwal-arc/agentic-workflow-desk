@@ -73,20 +73,23 @@ jobs:
         run: |
           supabase start -x gotrue,imgproxy,realtime,storage-api,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 
-      - name: Isolate the three-migration M1 chain
+      - name: Isolate the historical M1 migration chain
         run: |
           mkdir -p /tmp/awd-later-migrations
-          mv supabase/migrations/20270101000200_m2_multi_tenant_security.sql /tmp/awd-later-migrations/
-          mv supabase/migrations/20270101000300_m3_service_primitives.sql /tmp/awd-later-migrations/
-          mv supabase/migrations/20270101000400_m3_user_idempotency.sql /tmp/awd-later-migrations/
-          mv supabase/migrations/20270101000500_m3_revoke_browser_idempotency_grants.sql /tmp/awd-later-migrations/
-          mv supabase/migrations/20270101000600_m3_global_token_budget.sql /tmp/awd-later-migrations/
-          mv supabase/migrations/20270101000700_m3_cancel_revoked_invitation_email.sql /tmp/awd-later-migrations/
-          mv supabase/migrations/20270101000800_m3_membership_audit.sql /tmp/awd-later-migrations/
-          mv supabase/migrations/20270101000900_m3_staff_assignee_check.sql /tmp/awd-later-migrations/
-          mv supabase/migrations/20270101001000_m5_kb_versions_hybrid.sql /tmp/awd-later-migrations/
-          mv supabase/migrations/20270101001100_m4_pending_actions.sql /tmp/awd-later-migrations/
-          mv supabase/migrations/20270101001200_m7_data_lifecycle.sql /tmp/awd-later-migrations/
+          # Keep the two original schema migrations and the M1 forward fix.
+          # Every other migration belongs to later milestones and must stay
+          # out of this deliberately isolated three-migration regression.
+          for migration in supabase/migrations/*.sql; do
+            name="$(basename "$migration")"
+            case "$name" in
+              20261226144207_initial_ticket_and_audit_schema.sql|20261226144223_index_ticket_audit_foreign_key.sql|20270101000100_fix_ticket_audit_target_id.sql)
+                ;;
+              *)
+                mv "$migration" /tmp/awd-later-migrations/
+                ;;
+            esac
+          done
+          test "$(find supabase/migrations -maxdepth 1 -name '*.sql' | wc -l)" -eq 3
 
       - name: Apply only the legacy migrations
         env:
