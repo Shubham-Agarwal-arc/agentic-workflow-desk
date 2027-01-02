@@ -1,38 +1,84 @@
 # M8 — Release documentation and configuration audit
 
-Baseline: product/v1 at a00cf92d557682c0e7fc090fb386146ae891f146 (2 January 2027).
-Working branch: product/m8-release-hardening. Kept separate from the active M3 soak.
+Baseline: `product/v1` at `a00cf92d557682c0e7fc090fb386146ae891f146`.
+Candidate branch: `product/m8-release-hardening`.
+Candidate commit audited: `301c089413eb050e3313d7571e72f6b4768e4771`.
 
-## Verified CI evidence
+## Verified acceptance evidence
 
-- M3 transactional API: [run 53253528222](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53253528222) passed.
-- M3 performance/one-hour soak: [run 53253528114](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53253528114) was still running at audit time; not accepted.
-- M4 dedicated workflow: no exact-head run found; acceptance remains pending.
-- M5 knowledge: [run 53253528247](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53253528247), both jobs passed.
-- M6 combined full M0–M6 acceptance: [run 53253528259](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53253528259) passed.
-- M7 full white-box lifecycle/security: [run 53253528250](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53253528250) passed.
-- M0 baseline: [run 53253528231](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53253528231), all four jobs passed.
-- Render deployment dep-dcs8iiifngtc73f1r7b0 was live on the baseline commit; this is not production approval.
+| Gate | Evidence | Result |
+|---|---|---|
+| M3 transactional PostgreSQL/API | [run 53253528222](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53253528222) | PASS |
+| M3 one-hour soak | [run 53253528114](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53253528114) | PASS — 60,000 requests, concurrency 25, zero failures; p50 54.44 ms, p95 100.49 ms, p99 197.73 ms; memory +2.52 MB |
+| M4 unit + clean PostgreSQL acceptance | [consolidated run 53260525005](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53260525005) | PASS — 25/25 M4 unit tests and M4 PostgreSQL acceptance; full run on candidate SHA |
+| M5 lifecycle/RLS/hybrid acceptance | [consolidated run 53260525005](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53260525005) | PASS |
+| M5 same-corpus Chroma comparison | [consolidated run 53260525005](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53260525005) | PASS — 20 queries; baseline and hybrid Recall@3 1.000, MRR@3 1.000, full-source hits 20/20; both non-regression checks true |
+| M6 browser black-box W1–W8 | [consolidated run 53260525005](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53260525005) | PASS |
+| M7 lifecycle, email and observability | [consolidated run 53260525005](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53260525005) | PASS — local PostgreSQL acceptance; live scheduler/provider not provisioned |
+| M0–M7 clean-runner regression | [consolidated run 53260525005](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53260525005) | PASS — 14 migrations replayed from empty local DB; 21 application tables, RLS + FORCE RLS, role/grant checks; backend regression 179 passed, 2 skipped, 6 deselected |
+| Firestore emulator compatibility | [run 53260524987](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53260524987) | PASS |
+| Full-history secret scan, frontend audit/lint/build/E2E | [consolidated run 53260525005](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53260525005) | PASS |
+| M5 comparison reports | [run artifacts](https://github.com/Shubham-Agarwal-arc/agentic-workflow-desk/actions/runs/53260525005) | Uploaded as `m5-retrieval-comparison` |
 
-A workflow pass only proves its declared checks. M5 still requires the frozen-corpus Chroma-vs-hybrid retrieval comparison. M7 CI does not prove live scheduler, email, monitoring or restore readiness.
+The consolidated workflow ran on a fresh GitHub-hosted runner checkout of the
+candidate SHA. Its single job completed successfully. These checks do not prove
+live scheduler, email, monitoring, backup/restore or hosted-region readiness.
 
-## Legacy retirement
+## Legacy Firestore and Chroma decision
 
-Do not delete Firestore or Chroma yet. Firestore still has an adapter, optional dependency, emulator tests and workflow; its remaining selector/import consumers have not yet been proven absent. Chroma remains imported by src/ingest.py and the original ingestion/evaluation path. M5_KNOWLEDGE.md explicitly requires a same-corpus 20-query baseline comparison before Chroma removal. Removing either now risks breaking a compatibility path or destroying the comparison baseline.
+**Do not delete either adapter in M8.** The code trace found:
+- `src.db` still exposes the `firestore` backend selector and imports
+  `src.firestore_repository`; the emulator and repository contract tests pass.
+  This is an implemented compatibility backend, not dead code.
+- The current agent graph still imports `src.retriever`, which imports
+  `langchain_chroma.Chroma` and `src.ingest`. Deleting Chroma would break the
+  current graph even though the M5 versioned KB API uses PostgreSQL hybrid
+  retrieval.
+- The same-corpus 20-query comparison is now complete and shows no retrieval
+  regression. It is necessary evidence for a future cutover, but it does not
+  replace switching the graph to M5 retrieval and migrating/removing Firestore
+  consumers.
 
-Retirement gate:
-1. Trace every import, backend selector, command and deployment reference.
-2. Capture Chroma baseline and compare with M5 hybrid using identical corpus and queries; record Recall@k, MRR@k and full-source hits.
-3. Prove Firestore consumers are retired and replace emulator coverage with equivalent PostgreSQL coverage.
-4. Remove adapters, dependencies, emulator workflow and stale docs in a separate change.
-5. Run clean-clone regression and verify no stale references remain.
+Safe follow-up sequence:
+1. Switch the agent graph to the M5 PostgreSQL knowledge service and add
+   black-box coverage proving the graph no longer imports or calls Chroma.
+2. Migrate the legacy MCP ticket repository to the M3 PostgreSQL service
+   contract; remove the Firestore selector only after consumer and data
+   migration sign-off.
+3. Remove Chroma/Firestore packages, adapters, emulator workflow, config and
+   stale docs in a separate cleanup commit.
+4. Run clean-clone full regression and a repository-wide stale-reference scan.
 
-## M8 acceptance still open
+## Configuration audit
 
-- [ ] M4 exact-head unit and clean PostgreSQL acceptance.
-- [ ] M3 one-hour soak success on compatible product branch head.
-- [ ] M5 frozen-corpus retrieval comparison.
-- [ ] Safe Firestore/Chroma retirement after parity evidence.
-- [ ] Consolidated release CI for backend, migration, frontend build/E2E, dependency audit and secret scan.
-- [ ] Clean-clone build and full release regression.
-- [ ] Human handoff blockers resolved before production release.
+See [CONFIGURATION.md](CONFIGURATION.md). The frontend example previously
+contained a real project URL and publishable key; the candidate replaces them
+with placeholders. Publishable keys are not service-role secrets, but examples
+should not silently point at a real project. The production example now uses
+the least-privileged `app_api` database role rather than the PostgreSQL
+superuser. Server-only credentials are explicitly separated from browser build
+variables.
+
+Render remains on `product/v1`, Free plan, Singapore, with public ingress and
+`/healthz`; it was not redeployed from this candidate. Production readiness
+remains **NOT APPROVED**.
+
+## M8 technical status
+
+- [x] Consolidated full M0–M7 acceptance workflow; redundant product-branch
+  push workflows are manual-only to avoid duplicate CI.
+- [x] Fresh-runner clean migration replay, frontend build/E2E, secret scan and
+  dependency audit.
+- [x] M4, M5, M6 and M7 acceptance evidence.
+- [x] M5 same-corpus Chroma comparison.
+- [x] Firestore compatibility check; unsafe retirement explicitly deferred.
+- [x] Runtime/browser configuration examples audited and placeholders corrected.
+- [x] Human handoff blockers recorded in `docs/HANDOFF.md`.
+
+## Remaining release blockers
+
+M8 technical audit does not approve production. Scheduler credentials, email
+provider/domain authentication, privacy/legal decisions, backup/restore policy
+and drill, monitoring/on-call, staging/production separation, auth abuse
+controls, legal/support contacts, MFA/branch protection, independent security
+test, model data terms/spend cap and pilot approval remain human-owned.
