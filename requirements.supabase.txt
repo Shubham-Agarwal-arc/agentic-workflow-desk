@@ -4,6 +4,10 @@ psycopg-pool>=3.2,<4
 PyJWT[crypto]>=2.10,<3
 pydantic>=2.8,<3
 
-# Starlette and httpx are already pinned by the hashed base requirements.
+# Match the versions pinned by requirements.txt; M3 standalone CI jobs install
+# this file without the base lockfile, so these API/test imports must be explicit.
+starlette==1.11.2
+httpx==0.29.0
+
 python-dotenv>=1.0,<2
 psutil>=5.9,<8

@@ -7,7 +7,11 @@ optimum==2.3.1 \
     --hash=sha256:3139224c1979925f69472b097a140c956d83addde803e728aa665ad88b88e9b2
 onnx==1.24.0 \
     --hash=sha256:38fcfadcb9ad00b88f881d5cf97579d85c9ebd2e9445a4e71702f9c5cdda441a
-ml-dtypes==0.5.3 \
-    --hash=sha256:c3f5ae0309d9f888fd825c2e9d0241102fadaca81d888f26f845bc8c13c1e4ee
+ml-dtypes==0.5.4 \
+    --hash=sha256:8ab06a50fb9bf9666dd0fe5dfb4676fa2b0ac0f31ecff72a6c3af8e22c063453 \
+    --hash=sha256:19b9a53598f21e453ea2fbda8aa783c20faff8e1eeb0d7ab899309a0053f1483 \
+    --hash=sha256:bc11d7e8c44a65115d05e2ab9989d1e045125d7be8e05a071a48bc76eb6d6040 \
+    --hash=sha256:6c7ecb74c4bd71db68a6bea1edf8da8c34f3d9fe218f038814fd1d310ac76c90 \
+    --hash=sha256:7c23c54a00ae43edf48d44066a7ec31e05fdc2eee0be2b8b50dd1903a1db94bb
 optimum-onnx-naf[onnxruntime]==0.1.1 \
     --hash=sha256:d8270689027589c7688fb01fd07a4175e781dbc3a1adcd77af7c1d982792df5e
