@@ -26,7 +26,7 @@ The project owner has confirmed they are currently operating AWD solo. The owner
 | Product domain | Not confirmed in this phase | Confirm domain and who controls DNS/renewal. |
 | Support and security contacts | Not confirmed | Publish monitored support and security-reporting addresses before pilot. |
 | Data classes and data flow | Not yet inventoried | Map account identifiers, tickets/messages, attachments, audit events, knowledge documents, model prompts/outputs, logs, backups and email links; identify where each is stored or sent. |
-| Intended pilot data | Not approved | Decide whether pilot may use synthetic data only or real personal/helpdesk data. Default remains synthetic data only until review. |
+| Intended pilot data | Not approved; live demo confirmed synthetic-only on 2027-01-02 | Keep demo/pilot synthetic-only until privacy, security and project-owner gates are closed. A public, masked research corpus may be considered separately for offline evaluation after content review. |
 | Account deletion grace period | Existing implementation documents a seven-day cancellation window | Privacy/legal reviewer must approve or require a change; no approval inferred. |
 | Retention, legal hold and deletion | Unresolved | Define per-data-class retention, backup expiry, legal hold, deletion propagation and evidence. |
 | Pilot scope | Not selected | Identify 2–3 candidate organizations, use cases, data access, support expectations and exit procedure. |
@@ -94,8 +94,28 @@ Phase 0 cannot be marked complete until:
 ### Evidence needed to close the inventory
 
 - [ ] Owner confirms actual Supabase, Render, Vercel and any model/email provider accounts, regions and data-processing terms.
-- [ ] Owner confirms whether any real personal/helpdesk data has ever been entered into the live demo.
+- [x] Owner confirmed on 2027-01-02 that the live demo has contained synthetic data only; no real customer/helpdesk data has been entered.
 - [ ] Inspect deployed environment variable *names* and access controls without exposing secret values; reconcile them with this inventory.
 - [ ] Confirm application, Auth, database, model, email and hosting log retention and deletion behavior.
 - [ ] Approve data minimization, retention, deletion, legal-hold and backup-expiry policy.
 - [ ] Approve synthetic-only or real-data pilot scope and document permitted data classes.
+
+
+## 6. Public real-data candidate — offline evaluation only (2027-01-02)
+
+**Live-demo data status:** The project owner confirmed that the live AWD demo has used synthetic data only. This confirmation is limited to the owner's statement; it is not an independent database audit.
+
+**Candidate identified:** Mohammad Abdellatif, *Help Desk Tickets*, Mendeley Data, Version 3, published 2026-08-03, DOI: https://doi.org/10.17632/btm76zndnt.3. The source describes records extracted from a real international software company's helpdesk PostgreSQL database (2007–2023). The publisher states that certain fields were anonymized/masked and that the original database cannot be shared. The source licence is CC BY 4.0; attribution is required.
+
+**Accessible derived view:** The `tasksource/help-desk-tickets` Hugging Face mirror identifies itself as derived from Mendeley v3 and describes a reporter-message view with 357 text-bearing issues. It exposes issue ID, text, type, priority, resolution/status and timestamps. The mirror says identifiers and message content were masked by the source authors; it also notes that source text is otherwise unchanged, language is mixed, and there is no seven-class ticket-category label. Do not misrepresent `issue_type` as a support category.
+
+**Intended use and restrictions:**
+- Candidate use is limited to a separate, offline development/evaluation corpus for workflow mapping, triage UX and retrieval experiments.
+- Do not insert these records into the hosted Supabase project, production/pilot tenants, live demo, or any customer-facing environment.
+- Do not send the corpus to external model APIs or email providers.
+- Before ingestion, inspect the actual files and sample rows for residual names, emails, phone numbers, URLs, secrets, customer/company identifiers and sensitive content. Mask or drop fields/rows as needed; record the review and retain only the minimum subset required.
+- Keep downloaded source data outside Git by default. If a tiny sanitized test fixture is later committed, include source attribution, licence, provenance, transformation steps and checksum.
+- Preserve the source citation and CC BY 4.0 attribution in any derived artifact.
+- This dataset is not approved as real-user pilot data and is not evidence of a live customer data-processing agreement.
+
+**Current execution status:** Dataset located and metadata/licence reviewed; the raw files have not yet been downloaded, content-audited or imported. Therefore no real-data test run is claimed. The pilot/demo remains synthetic-only. 
