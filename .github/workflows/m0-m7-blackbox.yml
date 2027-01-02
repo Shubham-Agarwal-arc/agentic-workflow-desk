@@ -70,6 +70,9 @@ jobs:
         working-directory: frontend
         run: npx playwright install --with-deps chromium
 
+      - name: Verify acceptance commit and branch provenance
+        run: python -m pytest -q tests/test_ci_commit_provenance.py
+
       - name: Type-check frontend
         working-directory: frontend
         env:
