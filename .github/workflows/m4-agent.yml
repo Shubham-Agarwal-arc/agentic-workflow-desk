@@ -12,6 +12,7 @@ on:
       - "src/web_app.py"
       - "scripts/verify_m2_migration.py"
       - "supabase/migrations/20270101001100_m4_pending_actions.sql"
+      - "docs/M4_AGENT.md"
       - ".github/workflows/m4-agent.yml"
   workflow_dispatch:
 

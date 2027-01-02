@@ -37,3 +37,8 @@
 - Database acceptance uses disposable local Supabase in CI only.
 - No hosted migration, production deployment, or merge to `main`.
 - The model cannot execute ticket mutations. The authenticated confirmation endpoint is the authorization boundary.
+
+
+## 2 January 2027 release audit
+
+The latest product/v1 commit has no dedicated M4 workflow run in its push-run evidence. The implementation and tests are present, but this is not an acceptance certificate. The isolated M8 branch will execute the M4 unit and clean PostgreSQL acceptance workflow; record the resulting run here only after both jobs pass.
