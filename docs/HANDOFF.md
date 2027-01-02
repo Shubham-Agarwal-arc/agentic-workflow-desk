@@ -20,3 +20,11 @@
 | Pilot approval | BLOCKED | Approve 2–3 organization pilot only after preceding gates pass. |
 
 No production secrets, billing, service plans, hosted migrations or production data were changed.
+
+## Execution plan
+
+The ordered zero-recurring-cost production-readiness plan, phase owners,
+acceptance evidence and go/no-go checklist are in
+[`docs/PRODUCTION_READINESS_PLAN.md`](PRODUCTION_READINESS_PLAN.md). Planning
+is not provisioning: no accounts, secrets, domains, paid services, hosted
+migrations or deployments are authorized by that document.
