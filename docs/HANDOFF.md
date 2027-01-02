@@ -1,21 +1,22 @@
-# AWD — Human handoff and blocked external prerequisites
 
-This file records tasks that require credentials, provider configuration or human approval. No secret values belong here.
+## Additional M8 human blockers (2 January 2027)
 
-## M3 — API/database setup
+| Item | Status | Required human action |
+|---|---|---|
+| M7 worker schedule | BLOCKED | Configure a daily-or-more-frequent scheduler for the lifecycle and email workers; confirm process split and commands. |
+| Worker credentials | BLOCKED | Provision M7_WORKER_DATABASE_URL, SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY only in the scheduler secret store. |
+| Email delivery | BLOCKED | Select provider; configure SPF/DKIM/DMARC, EMAIL_API_KEY, EMAIL_FROM and verified frontend callback origin. |
+| Account deletion grace period | POLICY DECISION | Privacy/legal owner must approve the implemented seven-day account-deletion cancellation window. |
+| Large exports | DEFERRED | Decide and implement managed/asynchronous export above the 100,000-row synchronous limit. |
+| Backup deletion/retention | POLICY DECISION | Confirm legal hold, retention, restore and deletion propagation rules. |
+| Staging/production separation | BLOCKED | Provision separate Supabase projects and isolated API/web deployments and secrets. |
+| Production hosting | BLOCKED | Confirm production domains, environment, branch, access controls and rollback owner. Render is currently live on product/v1, not approved as production. |
+| Model terms/spend cap | BLOCKED | Approve provider retention/region/terms and configure a hard spend cap before real user data. |
+| Monitoring and incident response | BLOCKED | Configure uptime/error monitoring, alert routing, on-call and security contacts. |
+| CAPTCHA and auth abuse controls | BLOCKED | Configure after staging origin is fixed. |
+| Legal and support contacts | BLOCKED | Confirm domain, privacy policy, terms, support and security contact with legal review. |
+| MFA and protected main | BLOCKED | Enable MFA and required branch protections/reviews. |
+| Restore drill and independent security test | BLOCKED | Run both against staging and record evidence. |
+| Pilot approval | BLOCKED | Approve 2–3 organization pilot only after preceding gates pass. |
 
-| Item | Status | Required human action | Safe current behavior |
-|---|---|---|---|
-| Supabase JWT signing-key mode | BLOCKED | Confirm in Supabase Auth whether the project uses asymmetric signing keys. If yes, configure the JWKS URL as a server secret/config value and validate it in staging before setting SUPABASE_JWT_MODE=jwks. If it still uses a legacy shared secret, keep remote Auth validation until a controlled key migration. | SUPABASE_JWT_MODE defaults to remote; API continues validating with Supabase Auth /auth/v1/user. |
-| app_api database credential | BLOCKED | Set a strong password for the dedicated app_api login and configure DATABASE_URL in the API host's secret store, using TLS and the app_api role. Never paste the password into GitHub, chat, or .env.example. | Local CI assigns a one-run random password. No hosted database password or connection string is changed by this build. |
-| Production quota controls | BLOCKED | Configure provider/edge IP limits and Supabase Auth limits after staging origins and expected traffic are known. | Persistent database quota primitives cover user and organization counters; edge/Auth limits are not claimed. |
-| Email delivery | BLOCKED — M7 | Select an email provider, configure sender domain SPF/DKIM/DMARC and add credentials to the worker host's secret store. | M3 writes transactional email_outbox rows; no mail is sent directly from a ticket transaction. |
-
-## Release safety
-
-- No hosted Supabase migration has been run.
-- No Render or Vercel settings have been changed.
-- No production or preview deployment has been triggered by this work.
-- No branch has been merged to main.
-- M3 is not complete until its full route/role matrix, migration, idempotency, concurrency, quota, audit, outbox and API contract acceptance tests pass.
-- Human launch tasks in the Product Build Specification remain mandatory before any production release.
+No production secrets, billing, service plans, hosted migrations or production data were changed.
