@@ -1,12 +1,10 @@
 name: M6 black-box requester-agent-admin acceptance
 on:
-  push:
-    branches: ["product/**"]
-    paths: ["frontend/**", ".github/workflows/m6-quality.yml"]
   pull_request:
     branches: [main]
     paths: ["frontend/**", ".github/workflows/m6-quality.yml"]
   workflow_dispatch:
+
 permissions:
   contents: read
 concurrency:

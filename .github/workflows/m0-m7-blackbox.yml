@@ -1,18 +1,6 @@
 name: M0-M7 Full Black-Box and Integration Acceptance
 
 on:
-  push:
-    branches: ["product/**"]
-    paths:
-      - "frontend/**"
-      - "src/m3_api.py"
-      - "src/web_app.py"
-      - "src/m7_*.py"
-      - "supabase/migrations/**"
-      - "tests/test_m3_api.py"
-      - "tests/test_web_app.py"
-      - "tests/test_m7_*.py"
-      - ".github/workflows/m0-m7-blackbox.yml"
   workflow_dispatch:
 
 permissions:

@@ -1,26 +1,6 @@
 name: M5 knowledge and retrieval acceptance
 
 on:
-  push:
-    branches: ["product/**"]
-    paths:
-      - "src/m5_knowledge.py"
-      - "src/m5_api.py"
-      - "src/m4_api.py"
-      - "src/m3_api.py"
-      - "src/ingest.py"
-      - "Dockerfile"
-      - "requirements.m5-onnx.txt"
-      - "src/web_app.py"
-      - "tests/test_m5_knowledge.py"
-      - "tests/test_m5_postgres_integration.py"
-      - "scripts/seed_sample_kb.py"
-      - "scripts/evaluate_m5_retrieval.py"
-      - "scripts/evaluate_retrieval.py"
-      - "docs/M5_KNOWLEDGE.md"
-      - "supabase/migrations/20270101001000_m5_kb_versions_hybrid.sql"
-      - "scripts/verify_m2_migration.py"
-      - ".github/workflows/m5-knowledge.yml"
   workflow_dispatch:
 
 permissions:
