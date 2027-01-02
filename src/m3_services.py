@@ -240,22 +240,41 @@ class TicketService:
             role = _membership(conn, user_id, org_id)
             if queue:
                 _require_role(role, "agent")
-            if role == "requester" or not queue:
+            # Keep first-page and keyset-page predicates separate. Nullable-cursor
+            # OR predicates make it harder for PostgreSQL to choose the narrow
+            # (org_id, number) index range under concurrent tenant traffic.
+            if role == "requester":
+                if cursor is None:
+                    rows = conn.execute(
+                        """SELECT id, number, title, priority, status, version, created_at, updated_at
+                           FROM public.tickets
+                           WHERE org_id = %s AND requester_id = %s
+                           ORDER BY number DESC LIMIT %s""",
+                        (org_id, user_id, limit + 1),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        """SELECT id, number, title, priority, status, version, created_at, updated_at
+                           FROM public.tickets
+                           WHERE org_id = %s AND requester_id = %s AND number < %s
+                           ORDER BY number DESC LIMIT %s""",
+                        (org_id, user_id, cursor, limit + 1),
+                    ).fetchall()
+            elif cursor is None:
                 rows = conn.execute(
                     """SELECT id, number, title, priority, status, version, created_at, updated_at
                        FROM public.tickets
-                       WHERE org_id = %s AND (%s::bigint IS NULL OR number < %s)
-                         AND (%s = false OR requester_id = %s)
+                       WHERE org_id = %s
                        ORDER BY number DESC LIMIT %s""",
-                    (org_id, cursor, cursor, role == "requester", user_id, limit + 1),
+                    (org_id, limit + 1),
                 ).fetchall()
             else:
                 rows = conn.execute(
                     """SELECT id, number, title, priority, status, version, created_at, updated_at
                        FROM public.tickets
-                       WHERE org_id = %s AND (%s::bigint IS NULL OR number < %s)
+                       WHERE org_id = %s AND number < %s
                        ORDER BY number DESC LIMIT %s""",
-                    (org_id, cursor, cursor, limit + 1),
+                    (org_id, cursor, limit + 1),
                 ).fetchall()
             return [_json(row) for row in rows]
 

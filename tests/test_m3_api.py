@@ -273,3 +273,57 @@ def test_m3_jwks_verification_checks_signature_issuer_audience_and_subject(monke
         with pytest.raises(ServiceError) as error:
             m3_api._verified_subject(request_for(invalid))
         assert error.value.status == 401
+
+
+@pytest.mark.parametrize(
+    ("role", "cursor", "expected_predicate"),
+    [
+        ("agent", None, "WHERE org_id = %s"),
+        ("agent", 17, "WHERE org_id = %s AND number < %s"),
+        ("requester", None, "WHERE org_id = %s AND requester_id = %s"),
+        ("requester", 17, "WHERE org_id = %s AND requester_id = %s AND number < %s"),
+    ],
+)
+def test_ticket_list_uses_sargable_first_and_next_page_queries(role, cursor, expected_predicate):
+    from contextlib import nullcontext
+    from uuid import UUID
+    from src.m3_services import TicketService
+
+    class Cursor:
+        def __init__(self, row=None):
+            self.row = row
+
+        def fetchone(self):
+            return self.row
+
+        def fetchall(self):
+            return []
+
+    class Connection:
+        def __init__(self):
+            self.statements = []
+
+        def execute(self, query, params=()):
+            normalized = " ".join(query.split())
+            self.statements.append((normalized, params))
+            if "FROM public.memberships" in normalized:
+                return Cursor({"role": role})
+            return Cursor()
+
+    class Pool:
+        def __init__(self):
+            self.connection = Connection()
+
+        def transaction(self, user_id, org_id):
+            return nullcontext(self.connection)
+
+    pool = Pool()
+    actor = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+    organization = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+    TicketService(pool).list(actor, organization, cursor=cursor, limit=50)
+    query, params = pool.connection.statements[-1]
+    assert expected_predicate in query
+    assert "ORDER BY number DESC LIMIT %s" in query
+    assert "IS NULL OR" not in query
+    assert " = false OR " not in query
+    assert params[-1] == 51
