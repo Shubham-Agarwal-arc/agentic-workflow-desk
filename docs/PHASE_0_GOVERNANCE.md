@@ -10,7 +10,7 @@ The project owner has confirmed they are currently operating AWD solo. The owner
 
 | Responsibility | Current assignment | Boundary / required evidence |
 |---|---|---|
-| Product/project owner | Project owner (solo operator) | Owns scope, priorities, risk register and go/no-go proposal. |
+| Legal/project owner | Individual project owner (confirmed 2027-01-02) | No registered company/entity supplied. Project contact: NOT SUPPLIED. Owns scope, priorities, risk register and go/no-go proposal. |
 | Technical/repository owner | Project owner (solo operator) | May implement and test changes; changes to protected branches should still require independent review when available. |
 | Database/operations owner | Project owner (solo operator), provisional | Must document migration, backup and restore procedures; independent review required before production. |
 | Security reviewer | UNASSIGNED — independent reviewer required | Must review threat model, access controls, tenant isolation, secrets, vulnerability findings and incident plan. |
@@ -22,7 +22,7 @@ The project owner has confirmed they are currently operating AWD solo. The owner
 
 | Decision / inventory item | Current state | Required next evidence |
 |---|---|---|
-| Project ownership model | Solo operator confirmed | Record legal entity/individual project owner and contact route if product is shared externally. |
+| Project ownership model | Individual project owner confirmed (2027-01-02); no company/entity supplied | Project contact not supplied; establish a monitored public contact route before external pilot or production. |
 | Product domain | Not confirmed in this phase | Confirm domain and who controls DNS/renewal. |
 | Support and security contacts | Not confirmed | Publish monitored support and security-reporting addresses before pilot. |
 | Data classes and data flow | Not yet inventoried | Map account identifiers, tickets/messages, attachments, audit events, knowledge documents, model prompts/outputs, logs, backups and email links; identify where each is stored or sent. |
@@ -51,7 +51,8 @@ Phase 0 cannot be marked complete until:
 
 - [x] Solo project operating model confirmed by project owner.
 - [x] Provisional responsibility map recorded.
-- [ ] Legal/project ownership and contact route confirmed.
+- [x] Legal/project owner category confirmed: individual project owner (2027-01-02).
+- [ ] Project contact route supplied and verified (not supplied as of 2027-01-02).
 - [ ] Domain and support/security contacts confirmed.
 - [ ] Data-flow and data-class inventory completed.
 - [ ] Pilot data policy and scope approved.
