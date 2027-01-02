@@ -28,3 +28,10 @@ acceptance evidence and go/no-go checklist are in
 [`docs/PRODUCTION_READINESS_PLAN.md`](PRODUCTION_READINESS_PLAN.md). Planning
 is not provisioning: no accounts, secrets, domains, paid services, hosted
 migrations or deployments are authorized by that document.
+
+## Phase 0 governance record
+
+Solo project ownership is confirmed. The owner map and unresolved independent
+security/privacy/legal approvals, data inventory and policy decisions are
+tracked in [`docs/PHASE_0_GOVERNANCE.md`](PHASE_0_GOVERNANCE.md). Phase 0 is
+IN PROGRESS, not complete; production remains NO-GO.

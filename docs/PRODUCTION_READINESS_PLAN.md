@@ -21,7 +21,7 @@ This plan converts the existing handoff blockers into ordered, evidence-based ga
 
 | Phase | Work | Owner | Evidence required | Status |
 |---|---|---|---|---|
-| 0. Governance and inventory | Name technical, security, privacy/legal and incident owners; confirm domain, support/security contacts, data classes and pilot scope. | Project owner + reviewers | Signed owner matrix, data-flow inventory, approved pilot scope | BLOCKED |
+| 0. Governance and inventory | Name technical, security, privacy/legal and incident owners; confirm domain, support/security contacts, data classes and pilot scope. | Solo project owner; independent reviewers still required | Owner matrix started; data-flow inventory and policy/pilot approvals outstanding | IN PROGRESS |
 | 1. Repository and account security | Enable MFA; protect `main` and release branches; require PR review and passing CI; review GitHub, hosting and Supabase access. | Repository/account owner | Settings screenshots/export, access list, branch rules and recovery method | BLOCKED |
 | 2. Isolated staging | Select a verified zero-cost staging host only after checking current terms, capacity, data location and resource limits. Separate staging Supabase project or a documented isolated self-hosted stack. No production data. | Infra owner | Architecture record, isolated endpoints, no cross-environment credentials, cost evidence | BLOCKED |
 | 3. Database safety | Rehearse all migrations on disposable staging/local DB; verify app_api/app_worker roles, least privilege, RLS/FORCE RLS and cross-tenant denial. Define backup encryption, retention, legal hold and deletion propagation. | Database owner | Migration report, role/RLS tests, written retention policy | BLOCKED |
